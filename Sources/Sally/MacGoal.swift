@@ -4,6 +4,8 @@ import SallyCore
 /// The session owns cancellation and review. This object lives only for one user request.
 @MainActor final class MacGoal {
     let goal: String
+    var previousAction: String?
+    private(set) var lastVerified: Action?
     private(set) var target: Target
     private let model: LocalModel
     private let grid: MouseGrid
@@ -20,7 +22,7 @@ import SallyCore
 
     func run(visual: Bool, progress: (String, String) -> Void,
              review: (Action, Target) async throws -> Void) async throws -> GoalResult {
-        try await GoalLoop.run(goal: goal, initial: window.scene, notes: notes, visual: visual,
+        try await GoalLoop.run(goal: goal, initial: window.scene, notes: notes, visual: visual, previousAction: previousAction,
             refresh: {
                 let fresh = try await self.target.observe(self.goal)
                 guard self.window.samePage(as: fresh) else { throw SallyError("The page changed during planning.") }
@@ -45,7 +47,9 @@ import SallyCore
                 }
                 try Task.checkCancellation()
                 progress("Step \(step) · \(self.target.name)", Commands.describe(move.action))
-                return try await self.perform(move)
+                let effect = try await self.perform(move)
+                if case .observed = effect { self.lastVerified = move.action }
+                return effect
             })
     }
 
@@ -69,8 +73,30 @@ import SallyCore
         } else {
             switch move.action {
             case .launch(let name):
-                target = try await Launcher.open(name)
+                do { target = try await Launcher.open(name) }
+                catch is AppNotFound { return .replan(live.scene, "No app found. Consider a folder or window, or ask.") }
                 evidence = "active app is " + target.name
+            case .folder(let folder):
+                target = try await Launcher.openFolder(folder)
+                evidence = "Finder opened " + folder.rawValue
+            case .focusWindow(let title):
+                target = try await WindowFocus.activate(title, from: target.pid)
+                evidence = "requested window active"
+            case .chromeTab(let query, let number):
+                target = try await ChromeTabs.activate(query, number: number, expected: nil, from: target.pid)
+                evidence = "requested tab active"
+            case .copyParagraph(let index):
+                _ = try await target.copyParagraph(index)
+                evidence = "paragraph copied"
+            case .selectParagraph, .selectText, .findInPage, .dismissOverlay, .replaceText, .editAddress:
+                guard live.snapshot.focused == window.snapshot.focused else { throw SallyError("Keyboard focus changed.") }
+                try await target.execute(move.action)
+                evidence = "native control verified"
+            case .webLink:
+                try await target.execute(move.action, waitForNavigation: true)
+                evidence = "link destination loaded"
+            case .history, .playback:
+                try await target.execute(move.action)
             case .visit(let address):
                 let current = target.name.lowercased()
                 target = try await Launcher.visit(address, browser: ["google chrome","safari"].contains(current) ? current : nil)

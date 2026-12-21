@@ -2,7 +2,7 @@
 
 **Control your Mac by voice.** Sally is a native macOS menu bar app that listens for English commands, reads the active interface and acts on what you say. It is an independent project, unaffiliated with OpenAI.
 
-**Version 0.22.0 · macOS 26 · Swift 6.2**
+**Version 0.29.0 · macOS 26 · Swift 6.2**
 
 The source is public. No open-source license has been granted.
 
@@ -43,6 +43,14 @@ See the [command guide](outputs/Sally-Commands.md) for dictation, shortcuts, cus
 - **Speech** uses Apple's on-device DictationTranscriber. Partial speech prepares relevant context. Only finalized speech can trigger an action.
 - **Direct commands** use native macOS controls, Accessibility and keyboard or pointer events. These work without a model server.
 - **Optional reasoning** uses Ollama at `http://127.0.0.1:11437` with a local `muse-glimmer-1.5:latest` model. The optional browser classifier checks for specific builds of `sally-router:v2.1` or `sally-router:v1`. Model weights are excluded. See the [training notes](Training/README.md) for synthetic datasets, evaluation and the model checks.
+
+### How Sally chooses an action
+
+Recognised commands run directly. For less familiar requests the local planner can choose among 27 tools and planning decisions, including Finder folders, existing Chrome tabs, windows, playback, article links, paragraphs and text editing. It receives a shortlist for simple tasks and a broader list for recovery. The app validates arguments and applies approval settings before execution. Screen-dependent steps recheck live targets. The planner can request an active-window image when labels are insufficient.
+
+For some folder, playback and navigation requests, Sally can begin local interpretation during a pause in speech. A changed transcript discards the prediction. Only a final command can trigger an action. For follow-ups, Sally can pass a short description of the previous action to the planner in the same app for 45 seconds. This hint excludes typed values, URLs, clipboard text and control names. Stopping listening clears it.
+
+Run `zsh Scripts/intent-bench.sh --full` with local Glimmer running to score 24 synthetic requests with ten lead-ins each. This measures the planner’s first validated choice independently of speech and app execution. Run `zsh Scripts/ScreenBench/finder.sh --planner` to also exercise a real Downloads window. The latter brings Finder forward.
 
 ## Learn Mode
 

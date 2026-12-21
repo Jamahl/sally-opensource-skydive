@@ -1,4 +1,4 @@
-# Sally approval rules · 0.14.0
+# Sally approval rules · 0.29.0
 
 By default Sally asks for “confirm” or “cancel” before the actions below. A pending review expires after 25 seconds. macOS permissions and prompts from other apps are separate. Change switches in Approvals to skip selected reviews. Each matching rule must be off to bypass a review. Restore defaults turns all reviews back on. Workflow steps use the same rules as direct commands.
 
@@ -34,7 +34,9 @@ Sally checks each step against the active rules. Confirm approves only the displ
 
 Opening an explicitly requested app or website, web searches for a requested topic, scrolling, opening settings and volume changes can run immediately. So can Command T, Command N, Command [, Command ], Command R, Control Tab and Control Shift Tab. A named click can run immediately if the label is in your request and no active click rule applies.
 
-Model-generated actions covers other clicks, fills, focus changes, Bluetooth, Command F, Tab, Shift Tab, Escape and Return. Bluetooth and Return may also require their own rules. Disabling a group does not disable other matching rules. Some actions outside the original request are rejected even with review off.
+A named standard folder, a request to show downloaded files, an explicit playback direction or a numbered main link can run immediately. A page lookup cannot write its search term into a website form.
+
+Model-generated actions covers window and tab switches, inferred text edits, selection and paragraph copying, overlay dismissal, page Find and other clicks, fills, focus changes, Bluetooth, Command F, Tab, Shift Tab, Escape and Return. Bluetooth and Return may also require their own rules. Disabling a group does not disable other matching rules. Some actions outside the original request are rejected even with review off.
 
 The planner can use local Accessibility labels, visible text and optional active-window images. “Search for …” in a browser submits the query to its search provider. Address-like or numeric terms and planner searches use Google. A form can save entries before submission. Do not include secrets in profile notes.
 

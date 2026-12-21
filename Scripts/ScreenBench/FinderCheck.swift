@@ -17,6 +17,23 @@ import SallyCore
 
 extension Session {
     func checkFinder() async throws {
+        if CommandLine.arguments.contains("--planner") {
+            // Synthetic, text-only input. Only the expected folder may reach the executor.
+            model.start()
+            defer { model.shutdown() }
+            for _ in 0..<300 where !model.ready { try await Task.sleep(for: .milliseconds(100)) }
+            let phrase = "Let me see the files I downloaded"
+            guard model.ready, Commands.parseSpeech(phrase) == nil,
+                  let request = GoalRequest.quickIntent(phrase, app: "Finder"),
+                  let action = await model.predict(request), action == .folder(.downloads),
+                  !ActionPolicy.needsReview([action], planned: true, request: phrase)
+            else { throw SallyError("Planner did not select Downloads.") }
+            try await execute([action], from: Target(.current))
+            guard let finder = Target.foreground, finder.bundleIdentifier == "com.apple.finder",
+                  try await Target(finder).locked().identity?.title == FileManager.default.displayName(atPath: NSHomeDirectory() + "/Downloads")
+            else { throw SallyError("Could not verify planner result.") }
+            print("PASS Glimmer → verified Downloads")
+        }
         listening = true
         for phrase in ["open my downloads folder", "open Finder", "open downloads", "open Finder then open downloads", "open Downloads in Finder"] {
             guard VoiceWorkflow.match(phrase) == nil, Commands.parseSpeech(phrase) != nil else {

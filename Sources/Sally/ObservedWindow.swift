@@ -99,6 +99,11 @@ struct ObservedWindow: @unchecked Sendable {
     }
 
     func evidence(after move: GoalMove, from before: Self) -> String? {
+        if case .playback(let playing) = move.action {
+            let controls = snapshot.targets.compactMap { AppCommand.operation($0.label) }
+            return controls.filter { $0 == .playback(playing: !playing) }.count == 1 &&
+                !controls.contains(.playback(playing: playing)) ? "playback state verified" : nil
+        }
         if case .click = move.action, let item = move.control, let old = before.states[item.id - 1] {
             if let index = snapshot.targets.firstIndex(where: { $0.element == before.snapshot.targets[item.id - 1].element }) {
                 guard let current = states[index], current != old else { return nil }

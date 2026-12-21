@@ -36,6 +36,8 @@ public struct GoalScene: Encodable, Sendable, Equatable {
 public struct GoalStep: Codable, Equatable, Sendable {
     public enum Tool: String, Codable, CaseIterable, Sendable {
         case click, fill, focus, scroll, open, visit, search, settings, shortcut, system
+        case folder, window, chromeTab, playback, history, paragraph, copyParagraph, selectText
+        case article, findInPage, overlay, editAddress, replaceText
         case wait, inspect, done, ask
     }
 
@@ -57,6 +59,7 @@ public struct GoalRequest: Encodable, Sendable {
     public let feedback: String
     public let background: String
     public let date: String
+    public var previousAction: String?
 
     public init(goal: String, screen: GoalScene, history: [String] = [], feedback: String = "", background: String = "") {
         self.goal = goal
@@ -76,6 +79,10 @@ public struct GoalMove: Equatable, Sendable {
     public var summary: String {
         switch action {
         case .fill(let name, _): "Filled " + name
+        case .replaceText: "Replaced text"
+        case .selectText: "Selected text"
+        case .editAddress: "Edited address"
+        case .findInPage: "Used Find on page"
         case .visit(let link): "Opened " + (Commands.webURL(link)?.host ?? "website")
         default: Commands.describe(action)
         }
@@ -122,6 +129,9 @@ extension GoalRequest {
         let value = step.value.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !readOnly, value.utf8.count <= 1024, value.rangeOfCharacter(from: .controlCharacters) == nil,
               !value.unicodeScalars.contains(where: { $0.properties.isBidiControl }) else { throw invalid }
+        if pageLookup && step.tool != .findInPage {
+            throw SallyError("Use Find on this page. Do not change the page or fill a form.")
+        }
         if Commands.requiresObjectLookup(goal), [.fill, .open, .focus].contains(step.tool) {
             throw SallyError("Choose the requested object instead of a text field or app.")
         }
@@ -131,6 +141,10 @@ extension GoalRequest {
             guard let item = screen.controls.first(where: { $0.id == step.id }), step.id > 0,
                   !item.name.isEmpty, item.name.unicodeScalars.allSatisfy({ !$0.properties.isBidiControl }) else {
                 throw SallyError("Choose an ID from the current controls.")
+            }
+            if playbackRequest && !mentions(item.name) &&
+                !item.name.contains(#/(?i)\b(play|pause|resume|unpause)\b/#) {
+                throw SallyError("Unrelated control. Use playback play or pause for the current player.")
             }
             target = item
             if item.role == "field" {
@@ -148,6 +162,10 @@ extension GoalRequest {
                 action = .click(item.name)
             }
         } else {
+            // Some local models put the rank into id. This never refers to a UI control.
+            if step.id > 0, value.isEmpty || value == String(step.id), [.paragraph, .copyParagraph, .article].contains(step.tool) {
+                return try move(for: GoalStep(step.tool, value: String(step.id)))
+            }
             guard step.id == 0 else { throw invalid }
             switch step.tool {
             case .scroll:
@@ -197,7 +215,7 @@ extension GoalRequest {
                 case .bluetooth where mentions("Bluetooth"): action = first
                 default: throw invalid
                 }
-            default: throw invalid
+            default: action = try nativeAction(step.tool, value: value)
             }
         }
         if Commands.requiresFillOnly(goal) {

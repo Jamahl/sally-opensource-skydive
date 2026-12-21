@@ -24,7 +24,7 @@ samples += [
     ("click send actually don't", [.cancel]), ("could you just not click send", [.cancel]),
     ("type click the first link actually make that the second one", [.type("click the first link actually make that the second one")]),
     ("dictate please close this tab too", [.type("please close this tab too")]),
-    ("open the second result in a new tab", nil),
+    ("open the second result in a new tab", [.linkEffect(.newTab, 2, .main, nil)]),
     ("click the button that says Confirm", [.click("Confirm")])
 ]
 var timings = [Double]()

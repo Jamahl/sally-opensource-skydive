@@ -130,6 +130,20 @@ struct Target {
         return url
     }
 
+    @MainActor func copyParagraph(_ index: Int) async throws -> String {
+        let text = try await paragraph(index)
+        try Task.checkCancellation()
+        guard Target.foreground?.processIdentifier == pid, try await locked().identity == identity else {
+            throw SallyError("The window changed before copying.")
+        }
+        let clipboard = NSPasteboard.general
+        clipboard.clearContents()
+        guard clipboard.setString(text, forType: .string), clipboard.string(forType: .string) == text else {
+            throw SallyError("Couldn’t verify the copied paragraph.")
+        }
+        return text
+    }
+
     func execute(_ action: Action, waitForNavigation: Bool = false) async throws {
         try Task.checkCancellation()
         guard AXIsProcessTrusted() else { throw SallyError("Allow Accessibility in Sally’s setup first.") }
@@ -210,6 +224,13 @@ struct Target {
     }
 }
 
+// Only a missing application is safe to reinterpret. Once a launch was
+// dispatched a timeout or focus failure must never start a second action.
+struct AppNotFound: LocalizedError {
+    let name: String
+    var errorDescription: String? { "Couldn’t find an app named “\(name)”." }
+}
+
 @MainActor enum Launcher {
     static func openFolder(_ folder: UserFolder) async throws -> Target {
         guard let location = FileManager.default.urls(for: folder.directory, in: .userDomainMask).first else {
@@ -286,7 +307,8 @@ struct Target {
         }
         let matches = entries.filter { $0.lastPathComponent.caseInsensitiveCompare(wanted + ".app") == .orderedSame }
         guard matches.count == 1, let url = matches.first else {
-            throw SallyError(matches.isEmpty ? "Couldn’t find an app named “\(wanted)”." : "Several apps match “\(wanted)”.")
+            if matches.isEmpty { throw AppNotFound(name: wanted) }
+            throw SallyError("Several apps match “\(wanted)”.")
         }
         try Task.checkCancellation()
         let app = try await workspace.openApplication(at: url, configuration: .init())

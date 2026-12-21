@@ -54,6 +54,7 @@ private extension Action {
     private var lastBanner: (id: String, pid: pid_t, expires: ContinuousClock.Instant)?
     private var tabChoices: ChromeTabs.Choices?
     private var choices: (items: ClickChoices, pid: pid_t)?
+    private var recent: (pid: pid_t, summary: String, expires: ContinuousClock.Instant)?
     private var lastClick: ClickAnchor?
     private var forgetClick: Task<Void, Never>?
 
@@ -190,6 +191,7 @@ private extension Action {
     }
 
     func stop() {
+        recent = nil
         lastBanner = nil
         model.screen.stop()
         speech.onAudio = nil
@@ -321,7 +323,12 @@ private extension Action {
             }
             direct = [.dismissNotification("", id: previous.id)]
         } else {
-            direct = listening ? (preview.actions(for: input) ?? Commands.parseSpeech(input)) : Commands.parse(input)
+            let parsed = listening ? (preview.actions(for: input) ?? Commands.parseSpeech(input)) : Commands.parse(input)
+            // A generic selection parse can mistake structural instructions for literal text.
+            if model.ready, let parsed, parsed.count == 1, case .selectText(let text) = parsed.first,
+               text.contains(#/(?i)\bparagraph\b/#), TextSpan(text) == nil, !text.contains(#/["“”]/#) {
+                direct = nil
+            } else { direct = parsed }
         }
         switch direct {
         case [.stop]: stop(); return
@@ -376,10 +383,12 @@ private extension Action {
             return
         }
         // Finder-only commands have no source window, even when Sally itself has focus.
-        let finderOnly = workflow == nil && direct?.allSatisfy(\.opensFinder) == true
         let current = currentTarget()
-        guard var active = finderOnly ? (current ?? Target(.current)) : started,
-              finderOnly || active.pid == current?.pid else {
+        let finderOnly = workflow == nil && direct?.allSatisfy(\.opensFinder) == true
+        let noWindow = current == nil && direct == nil && model.ready &&
+            GoalRequest.quickIntent(input, app: "Sally") != nil
+        guard var active = finderOnly || noWindow ? (current ?? Target(.current)) : started,
+              finderOnly || noWindow || active.pid == current?.pid else {
             prediction?.cancel()
             show("Select an app first", "Switch to the app you want to control.", error: true)
             return
@@ -411,30 +420,50 @@ private extension Action {
                         let locked = try await active.locked()
                         try await review(direct, target: locked)
                     } else {
-                        try await execute(direct, from: active, chosenTab: chosenTab)
+                        do {
+                            try await execute(direct, from: active, chosenTab: chosenTab)
+                        } catch is AppNotFound where workflow == nil && direct.count == 1 && model.ready {
+                            try await check(active)
+                            reasoning = true
+                            phase = .busy("Interpreting", input)
+                            try await runGoal(input, in: active)
+                        }
                     }
                     return
                 }
-                if model.routerReady, let request = BrowserRequest(input), active.isBrowser {
-                    let locked = try await active.locked()
-                    let action: Action?
-                    if let prediction {
-                        action = await withTaskCancellationHandler {
-                            await prediction.value
-                        } onCancel: { prediction.cancel() }
-                    } else { action = await model.predict(request) }
-                    try Task.checkCancellation()
-                    try await check(locked)
-                    if let action {
-                        if ActionPolicy.needsReview([action], planned: true, request: input) {
-                            try await review([action], target: locked)
-                        } else {
-                            try await execute([action], from: locked)
-                        }
+                let quick = model.ready ? GoalRequest.quickIntent(input, app: active.name) : nil
+                let browser = model.routerReady && active.isBrowser ? BrowserRequest(input) : nil
+                // Bind app-relative predictions before waiting for inference.
+                if !noWindow && (browser != nil || prediction != nil || quick != nil) {
+                    if let locked = try? await active.locked() { active = locked }
+                }
+                let proposed: Action?
+                if let prediction {
+                    proposed = await withTaskCancellationHandler {
+                        await prediction.value
+                    } onCancel: { prediction.cancel() }
+                } else if let quick {
+                    proposed = await model.predict(quick)
+                } else if let browser {
+                    proposed = await model.predict(browser)
+                } else { proposed = nil }
+                try Task.checkCancellation()
+                if let proposed {
+                    let reviewNeeded = ActionPolicy.needsReview([proposed], planned: true, request: input)
+                    if proposed.opensFinder && !reviewNeeded {
+                        try await execute([proposed], from: active)
                         return
                     }
-                    active = locked
+                    guard active.identity != nil else { throw SallyError("Focus a window and try again.") }
+                    try await check(active)
+                    if reviewNeeded {
+                        try await review([proposed], target: active)
+                    } else {
+                        try await execute([proposed], from: active)
+                    }
+                    return
                 }
+                guard !noWindow else { throw SallyError("Focus the window you want to control.") }
                 try await runGoal(input, in: active)
             } catch { handleFailure(error) }
         }
@@ -451,6 +480,9 @@ private extension Action {
         let locked = try await active.locked()
         try Task.checkCancellation()
         let runner = try await MacGoal(input, in: locked, model: model, grid: grid, previous: lastClick)
+        if let recent, recent.pid == locked.pid, recent.expires > .now {
+            runner.previousAction = recent.summary
+        }
         remember(nil)
         try Task.checkCancellation()
         let visual = input.contains(#/(?i)^(?:look |describe |what .*?(?:screen|image|icon|see|cursor|pointer)|where .*?(?:screen|cursor|pointer))/#)
@@ -467,6 +499,7 @@ private extension Action {
         })
         try Task.checkCancellation()
         try await check(runner.target)
+        if let action = runner.lastVerified { record(action, in: runner.target) }
         if result.needsInput { show("Needs input", result.message, duration: 12) }
         else if !continueQueue(after: runner.target) {
             let title = result.actions == 0 ? "Muse Glimmer" : "Sally · " + String(result.actions) + (result.actions == 1 ? " step" : " steps")
@@ -535,6 +568,23 @@ private extension Action {
         pending = (actions, target)
         phase = .review(target.name, actions)
         dismiss(after: 25)
+    }
+
+    // Only retain bounded, non-literal context. Never carry typed values, URLs,
+    // clipboard contents or control names into the next request.
+    private func record(_ action: Action, in target: Target) {
+        let summary: String
+        switch action {
+        case .folder, .history, .playback, .selectParagraph, .copyParagraph, .webLink, .scroll:
+            summary = Commands.describe(action)
+        case .click: summary = "Clicked a control"
+        case .fill, .type, .input: summary = "Entered text"
+        case .launch: summary = "Opened current application"
+        case .chromeTab: summary = "Switched Chrome tab"
+        case .search: summary = "Searched"
+        default: recent = nil; return
+        }
+        recent = (target.pid, summary, .now + .seconds(45))
     }
 
     private func execute(_ actions: [Action], from initial: Target, chosenTab: ChromeTabs.Tab? = nil) async throws {
@@ -653,11 +703,7 @@ private extension Action {
             case .grid(let cmd): try await grid.run(cmd, target: target)
             case .copyParagraph(let index):
                 let locked = try await target.locked()
-                let text = try await locked.paragraph(index)
-                try await check(locked)
-                let clipboard = NSPasteboard.general
-                clipboard.clearContents()
-                guard clipboard.setString(text, forType: .string) else { throw SallyError("Couldn’t write to the clipboard.") }
+                let text = try await locked.copyParagraph(index)
                 if actions.count == 1 {
                     if !continueQueue(after: locked) { show("Paragraph copied", String(text.prefix(120)), duration: 3) }
                     return
@@ -734,6 +780,7 @@ private extension Action {
                 }
             default: try await target.execute(action)
             }
+            record(action, in: target)
             if batch { break }
             if index + 1 < actions.count || !queued.isEmpty {
                 switch action {

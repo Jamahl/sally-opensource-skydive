@@ -7,8 +7,8 @@
     <key>CFBundleExecutable</key><string>Sally</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleIconFile</key><string>Sally</string>
-    <key>CFBundleShortVersionString</key><string>0.28.2</string>
-    <key>CFBundleVersion</key><string>44</string>
+    <key>CFBundleShortVersionString</key><string>0.29.0</string>
+    <key>CFBundleVersion</key><string>45</string>
     <key>LSMinimumSystemVersion</key><string>26.0</string>
     <key>LSUIElement</key><true/>
     <key>NSHighResolutionCapable</key><true/>

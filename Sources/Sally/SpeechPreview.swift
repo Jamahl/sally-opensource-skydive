@@ -45,7 +45,13 @@ import SallyCore
             case .fill, .focus, .click, .input, .personal:
                 discover(target, forPlanner: false)
             case nil:
-                if model.routerReady, let request = BrowserRequest(text), target.isBrowser {
+                if model.ready, let request = GoalRequest.quickIntent(text, app: target.name) {
+                    discover(target, forPlanner: nil)
+                    prediction = Task {
+                        do { try await Task.sleep(for: .milliseconds(90)) } catch { return nil }
+                        return await model.predict(request)
+                    }
+                } else if model.routerReady, let request = BrowserRequest(text), target.isBrowser {
                     discover(target, forPlanner: nil)
                     prediction = Task { await model.predict(request) }
                 } else {

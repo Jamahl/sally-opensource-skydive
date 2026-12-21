@@ -8,4 +8,4 @@ swiftc -parse-as-library -I .build/debug/Modules .build/debug/SallyCore.build/*.
   Sources/Sally/{LocalVoice,GemmaSpeech,SpeechEngine,LocalModel,MouseGrid,Keyboard,Target,PageOverlay,WindowFocus,VisualLookup,NotificationControls,SystemControls,ObservedWindow,LiveWindow,SpeechPreview,MacGoal,AdaptiveTask}.swift \
   work/finder/verify.swift -o work/finder/verify
 if ioreg -n Root -d 1 | grep -q '"CGSSessionScreenIsLocked"=Yes'; then echo 'Session locked'; exit 2; fi
-work/finder/verify
+work/finder/verify "$@"

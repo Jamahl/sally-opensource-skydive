@@ -58,6 +58,11 @@ import SallyCore
         }
     }
 
+    func predict(_ request: GoalRequest) async -> Action? {
+        guard ready, !Task.isCancelled, let step = try? await client.next(request), !Task.isCancelled else { return nil }
+        return request.quickAction(step)
+    }
+
     func shutdown() { screen.stop(); loading?.cancel(); routerLoading?.cancel() }
 
     func describeDisplay(_ question: String, target: Target) async throws -> String {

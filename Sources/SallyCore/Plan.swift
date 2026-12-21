@@ -70,10 +70,19 @@ public enum ActionPolicy {
            !restrictedApp(name), case .type = actions[1] { return [] }
         if actions.allSatisfy({ action in
             switch action {
-            case .search, .playback, .history:
+            case .playback(let playing):
+                if !planned || Commands.parseSpeech(request)?.contains(action) == true { return true }
+                guard GoalRequest.quickIntent(request, app: "")?.playbackRequest == true else { return false }
+                let play = request.contains(#/(?i)\b(play|playing|resume|unpause)\b/#)
+                let pause = request.contains(#/(?i)\bpause\b/#)
+                return play != pause && playing == play
+            case .search, .history:
                 return !planned || Commands.parseSpeech(request)?.contains(action) == true
             case .focusWindow(let name): return !planned && !restrictedApp(name)
-            case .folder, .linkEffect, .findInPage, .editAddress, .chromeTab, .sectionLink, .dismissNotification, .dismissOverlay, .readNotification, .describeDisplay: return !planned
+            case .folder(let folder):
+                return !planned || request.lowercased().contains(folder.rawValue) ||
+                    (folder == .downloads && request.contains(#/(?i)\b(download|downloaded)\b/#))
+            case .linkEffect, .findInPage, .editAddress, .chromeTab, .sectionLink, .dismissNotification, .dismissOverlay, .readNotification, .describeDisplay: return !planned
             case .closeTab:
                 return !planned || Commands.parseSpeech(request)?.contains(.closeTab) == true
             case .visit, .browserVisit, .scroll, .settings, .webLink, .volume: return true

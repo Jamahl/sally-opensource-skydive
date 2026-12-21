@@ -17,6 +17,7 @@ public struct GoalResult: Equatable, Sendable {
 
     /// A goal's entire history is local to this call. Stop and override cancel the owning task.
     public static func run(goal: String, initial: GoalScene, notes: String = "", visual: Bool = false,
+                           previousAction: String? = nil,
                            refresh: () async throws -> GoalScene,
                            decide: (GoalRequest, Bool) async throws -> GoalStep,
                            perform: (GoalMove, Int) async throws -> GoalEffect) async throws -> GoalResult {
@@ -56,7 +57,8 @@ public struct GoalResult: Equatable, Sendable {
                 return GoalResult(message: "Verified \(completed.count) fields.", needsInput: false, actions: history.count)
             }
             let visible = GoalScene(app: scene.app, title: scene.title, site: scene.site, controls: available, text: scene.text)
-            let request = GoalRequest(goal: goal, screen: visible, history: history, feedback: feedback, background: notes)
+            var request = GoalRequest(goal: goal, screen: visible, history: history, feedback: feedback, background: notes)
+            if history.isEmpty { request.previousAction = previousAction }
             if useImage { images += 1 }
             let step: GoalStep
             if let form {
