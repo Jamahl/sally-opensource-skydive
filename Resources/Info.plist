@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleIdentifier</key><string>local.sally.voice</string>
+    <key>CFBundleName</key><string>Sally</string>
+    <key>CFBundleExecutable</key><string>Sally</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleIconFile</key><string>Sally</string>
+    <key>CFBundleShortVersionString</key><string>0.21.0</string>
+    <key>CFBundleVersion</key><string>29</string>
+    <key>LSMinimumSystemVersion</key><string>26.0</string>
+    <key>LSUIElement</key><true/>
+    <key>NSHighResolutionCapable</key><true/>
+    <key>NSMicrophoneUsageDescription</key><string>Sally uses your microphone for local voice commands while listening is on.</string>
+    <key>NSScreenCaptureUsageDescription</key><string>Sally can refresh the active window while listening and capture the display under your pointer when you ask about the screen. Images are processed locally.</string>
+    <key>NSAccessibilityUsageDescription</key><string>Sally needs Accessibility to type, click and navigate in the apps you control.</string>
+</dict>
+</plist>

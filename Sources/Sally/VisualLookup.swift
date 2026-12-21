@@ -1,0 +1,40 @@
+import AppKit
+import SallyCore
+
+extension Target {
+    func pressIcon(_ lookup: IconLookup) async throws -> ClickAnchor {
+        guard CGPreflightScreenCaptureAccess() else { throw lookup }
+        let bounds = try await frame()
+        let controls = MacControls(pid: pid, expected: identity)
+        let index = try lookup.match(await LiveWindow.pixels(self, frame: bounds), frame: bounds)
+        let state = try controls.scan(in: controls.windowIdentity(), useCache: false)
+        guard try lookup.match(await LiveWindow.pixels(self, frame: bounds), frame: bounds) == index else {
+            throw ControlError("The symbol changed. Name it again.")
+        }
+        return try controls.pressIcon(lookup, index: index, state: state)
+    }
+
+    func visualCandidates(image: Data, frame: CGRect, name: String?) async throws -> [VisibleControl] {
+        var lines = try ScreenLayout.recognizedLines(image: image, frame: frame)
+        if let requested = name.map(ControlLabel.requestedLabel),
+           !lines.contains(where: { ControlLabel.printedMatch($0.text, requested: requested) }) {
+            // The fast recognizer can drop short, small captions entirely.
+            try Task.checkCancellation()
+            let detailed = try ScreenLayout.recognizedLines(image: image, frame: frame, accurate: true)
+            if detailed.contains(where: { ControlLabel.printedMatch($0.text, requested: requested) }) {
+                lines = detailed
+            }
+        }
+        try Task.checkCancellation()
+        return try MacControls(pid: pid, expected: identity).visibleControls(at: lines, named: name)
+    }
+
+    func resolveField(_ name: String, text: String?, image: Data, frame: CGRect) async throws {
+        let lines = try ScreenLayout.textLines(image: image, frame: frame)
+        try MacControls(pid: pid, expected: identity).resolveField(name, text: text, lines: lines)
+    }
+
+    func press(_ control: VisibleControl) async throws {
+        try MacControls(pid: pid, expected: identity).pressVerified(control)
+    }
+}

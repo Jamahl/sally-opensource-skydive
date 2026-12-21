@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Sally · Target practice</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0 auto;padding:clamp(18px,5vw,52px);max-width:990px;background:#f6f6fa;color:#18182f;font:16px/1.4 "Avenir Next",sans-serif}
+  h1{font-size:clamp(26px,4vw,38px);letter-spacing:-.04em;margin:6px 0}
+  h2{font-size:19px;margin:0 0 5px}
+  p{margin:0 0 18px;color:#646479}
+  strong{color:#5342cf}
+  output{display:block;color:#4231ae;background:#eae7ff;border-radius:12px;padding:15px 20px;font-weight:600}
+  .pair{display:grid;grid-template-columns:1.5fr 1fr;gap:16px;margin:16px 0}
+  main,aside,section,dialog{background:white;border:1px solid #dedee9;padding:24px;border-radius:20px;color:inherit}
+  button{font:inherit;font-weight:600;cursor:pointer;color:white;background:#5342cf;border:0;border-radius:10px;padding:9px 17px}
+  button:focus-visible{outline:3px solid #9584ff;outline-offset:3px}
+  button:hover{background:#392b9b}
+  table{width:100%;border-collapse:collapse}
+  td{border-top:1px solid #dedee9;padding:9px 0}
+  td:last-child{text-align:right}
+  td button{color:#5342cf;background:#f2f0ff}
+  td button:hover{background:#e4deff}
+  dialog::backdrop{background:#18182f55}
+  footer{margin-top:16px;display:flex;align-items:center;gap:15px;flex-wrap:wrap}
+  @media(max-width:650px){.pair{grid-template-columns:1fr}main,aside,section{padding:16px}}
+</style>
+<header><strong>Sally / Practice</strong><h1>Pick the right button</h1>
+<p>Try a phrase below, then check which control responded. Everything stays on this page.</p></header>
+<output aria-live="polite">Waiting for a click</output>
+<div class="pair">
+  <main><h2>Main content</h2><p>“Click Show more in the main content”</p>
+    <button data-result="Main content · Show more">Show more</button></main>
+  <aside aria-label="Sidebar"><h2>Sidebar</h2><p>“Click Show more in the sidebar”</p>
+    <button data-result="Sidebar · Show more">Show more</button></aside>
+</div>
+<section><h2>File list</h2><p>“Click Preview next to Invoice”</p>
+  <table aria-label="Practice files"><tbody>
+    <tr><td>Agenda</td><td><button data-result="Agenda · Preview">Preview</button></td></tr>
+    <tr><td>Invoice</td><td><button data-result="Invoice · Preview">Preview</button></td></tr>
+  </tbody></table>
+</section>
+<footer><button data-result="Opened the practice dialog" id="open">Open dialog</button>
+  <span>Then say “Cancel that pop-up”</span></footer>
+<dialog aria-labelledby="title"><h2 id="title">Practice dialog</h2><p>Try “Cancel that pop-up”</p>
+  <button autofocus data-result="Dialog · Cancel" id="cancel">Cancel</button></dialog>
+<script>
+  const panel = document.querySelector('dialog')
+  const statusLine = document.querySelector('output')
+  let clicks = 0
+  const handleClick = event => {
+    const button = event.currentTarget
+    if (button.id === 'open') panel.showModal()
+    if (button.id === 'cancel') panel.close()
+    statusLine.textContent = button.dataset.result + '  ·  ' + ++clicks + ' total'
+    document.title = 'Sally · Target practice · ' + statusLine.textContent
+  }
+  for (const button of document.querySelectorAll('button')) button.addEventListener('click', handleClick)
+</script>
+</html>

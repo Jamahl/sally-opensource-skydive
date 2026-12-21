@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>Practice · Sally</title>
+<style>
+  :root {
+    --ink: #18182f;
+    --muted: #646479;
+    --violet: #5342cf;
+    --line: #dedee9;
+    color: var(--ink);
+    font: 16px/1.45 "Avenir Next", "Trebuchet MS", sans-serif;
+    background: #f6f6fa;
+  }
+  * { box-sizing: border-box }
+  body { margin: 0 }
+  main { width: min(992px, 100% - 40px); margin: clamp(20px, 6vh, 76px) auto }
+  header { position: relative; isolation: isolate; padding-block: 8px 24px }
+  #wave { position: absolute; inset: 0 0 0 auto; width: 47%; height: 100%; z-index: -1 }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 500; color: var(--muted) }
+  .brand strong { font-size: 22px; letter-spacing: -.05em; color: var(--ink) }
+  .brand span { color: #abaabf }
+  h1 { font-size: clamp(30px, 4.3vw, 48px); letter-spacing: -.055em; line-height: 1.12; margin: 18px 0 0 }
+  h2 { font-size: 21px; letter-spacing: -.035em; margin: 0 }
+  .sheet, dialog {
+    background: white;
+    border: 1px solid var(--line);
+    border-radius: 24px;
+    box-shadow: 0 14px 40px #30275409, 0 3px 7px #30275404;
+  }
+  .sheet { display: grid; grid-template-columns: 1.5fr 1fr; overflow: hidden }
+  form, aside, dialog { padding: clamp(24px, 3.4vw, 40px) }
+  form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; align-content: space-between }
+  label { display: grid; gap: 7px; font-size: 14px; font-weight: 600 }
+  input, textarea, button { font: inherit; color: inherit; border-radius: 10px }
+  input, textarea {
+    min-width: 0; width: 100%; padding: 11px 13px; border: 1px solid #cecedc;
+    font-size: 16px; font-weight: 500; background: #fdfdff;
+  }
+  ::placeholder { color: #76768a; font-weight: 400 }
+  textarea { resize: vertical; min-height: 84px }
+  :focus-visible { outline: 3px solid #7c6fee70; outline-offset: 2px }
+  :is(input, textarea):focus { border-color: var(--violet); background: white }
+  .wide { grid-column: 1/-1 }
+  .actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 4px }
+  button {
+    display: inline-flex; align-items: center; justify-content: center; gap: 9px;
+    min-height: 46px; padding: 10px 19px; border: 0; background: var(--violet);
+    color: white; font-size: 15px; font-weight: 600; cursor: pointer;
+  }
+  button:hover { background: #3d31aa }
+  [type=reset] { background: transparent; color: var(--muted); padding-inline: 14px }
+  [type=reset]:hover { background: #f1f1f7; color: var(--ink) }
+  small { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; margin-left: auto }
+  aside { background: #faf9ff; border-left: 1px solid #e7e6f2 }
+  p { color: var(--muted); margin: 5px 0 0; font-size: 14px }
+  ol { margin: 22px 0 26px; padding: 0; list-style: none; counter-reset: steps }
+  li { display: flex; align-items: baseline; gap: 12px; margin: 14px 0; font-weight: 500; counter-increment: steps }
+  li::before { content: counter(steps, decimal-leading-zero); color: var(--violet); font: 12px Menlo, monospace }
+  .keys { border-top: 1px solid var(--line); padding-top: 16px; font-size: 14px; font-weight: 500 }
+  .keys div { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 9px }
+  kbd { font: 500 13px "Helvetica Neue", sans-serif; padding: 5px 9px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 7px; background: white }
+  dialog { width: min(450px, 94vw); color: inherit }
+  dialog::backdrop { background: #18182f50; backdrop-filter: blur(5px) }
+  dl { margin: 18px 0 24px; display: grid; grid-template-columns: auto 1fr; gap: 12px 22px }
+  dt { color: var(--muted) }
+  dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-weight: 600 }
+  @media (max-width: 850px) {
+    main { margin-top: 20px }
+    .sheet { grid-template-columns: 1fr }
+    aside { border: 0; border-top: 1px solid var(--line) }
+    .keys { display: flex; gap: 5px 30px; flex-wrap: wrap }
+    ol { margin: 16px 0 }
+    li { margin: 8px 0 }
+    #wave { width: 43% }
+  }
+  @media (max-width: 560px) {
+    main { width: calc(100% - 24px) }
+    header { padding: 0 8px 18px }
+    #wave { width: 40%; height: 42px }
+    form { grid-template-columns: 1fr; gap: 14px }
+    aside, form { padding: 20px }
+    small { flex-basis: 100%; margin-top: 6px }
+  }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="brand">
+      <svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true">
+        <rect width="30" height="30" rx="9" fill="#5342cf"/>
+        <path d="M6 14v4m4.5-8v11M15 6v18m4.5-14v10M24 12v4" stroke="white" stroke-width="2.5" stroke-linecap="round"/>
+      </svg>
+      <strong>Sally</strong> <span aria-hidden="true">/</span> Practice
+    </div>
+    <h1>Fill a form by voice</h1>
+    <svg id="wave" viewBox="0 0 480 144" preserveAspectRatio="none" aria-hidden="true">
+      <defs><linearGradient id="ink"><stop stop-color="#6751ef" stop-opacity="0"/><stop offset=".24" stop-color="#5243d1"/><stop offset=".7" stop-color="#8161fa"/><stop offset="1" stop-color="#3a3ab0" stop-opacity="0"/></linearGradient></defs>
+      <g fill="none" stroke="url(#ink)" stroke-width="1.1" opacity=".82"></g>
+    </svg>
+  </header>
+  <div class="sheet">
+    <form aria-label="Practice form" autocomplete="off" novalidate>
+      <label>Search<input type="search" name="q" aria-label="Search this site" placeholder="Search this site"></label>
+      <label>Username<input id="username" name="username" aria-label="Username or email" placeholder="sam_lee" autocapitalize="none" spellcheck="false"></label>
+      <label>First name<input name="first" aria-label="First name" placeholder="Alex"></label>
+      <label>Last name<input name="last" aria-label="Last name" placeholder="Taylor"></label>
+      <label>Email<input type="email" name="email" aria-label="Email" placeholder="alex@example.com"></label>
+      <label>City<input name="city" aria-label="City" placeholder="Melbourne"></label>
+      <label class="wide">Notes<textarea name="notes" aria-label="Notes" rows="3" placeholder="Add a short note"></textarea></label>
+      <div class="actions wide">
+        <button type="submit">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+            <path d="M2 12Q12-4 22 12Q12 28 2 12Z"/><circle cx="12" cy="12" r="3.2"/>
+          </svg>Preview
+        </button>
+        <button type="reset">Clear</button>
+        <small>
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+            <rect x="3" y="7" width="10" height="8" rx="2"/><path d="M5 7V5a3 3 0 0 1 6 0v2"/>
+          </svg>This form sends nothing
+        </small>
+      </div>
+    </form>
+    <aside aria-labelledby="examples">
+      <h2 id="examples">Try saying</h2>
+      <p>Start listening, then pause briefly between commands.</p>
+      <ol role="list">
+        <li>“Type local AI into the search box”</li>
+        <li>“Fill username with sam underscore lee”</li>
+        <li>“Fill email with sam at example dot com”</li>
+        <li>“Click preview”</li>
+        <li>“Stop listening”</li>
+      </ol>
+      <div class="keys">
+        <div>Toggle voice <kbd aria-label="Control Shift Space">⌃ ⇧ Space</kbd></div>
+        <div>Type a command <kbd aria-label="Control Shift Return">⌃ ⇧ Return</kbd></div>
+      </div>
+    </aside>
+  </div>
+</main>
+<dialog aria-labelledby="title">
+  <h2 id="title">Form preview</h2>
+  <p>Nothing has been sent.</p>
+  <dl></dl>
+  <button type="button" autofocus>Back to form</button>
+</dialog>
+<script>
+  const ribbon = document.querySelector('#wave g')
+  for (let i = 0; i <= 36; i++) {
+    const t = i / 36
+    const path = document.createElementNS(ribbon.namespaceURI, 'path')
+    path.setAttribute('d', `M0 ${68 + t * 22} C95 ${158 - t * 99} 103 ${-30 + t * 60} 183 ${72 + t * 24} S300 ${120 - t * 198} 368 ${45 + t * 39} S443 ${120 - t * 32} 480 ${68 - t * 12}`)
+    ribbon.append(path)
+  }
+
+  const form = document.querySelector('form')
+  const preview = document.querySelector('dialog')
+  const details = preview.querySelector('dl')
+  const handlePreview = event => {
+    event.preventDefault()
+    details.replaceChildren()
+    for (const field of form.querySelectorAll('input, textarea')) {
+      const label = document.createElement('dt')
+      const value = document.createElement('dd')
+      label.textContent = field.getAttribute('aria-label')
+      value.textContent = field.value.trim() || '—'
+      details.append(label, value)
+    }
+    preview.showModal()
+  }
+  form.addEventListener('submit', handlePreview)
+  preview.querySelector('button').addEventListener('click', () => preview.close())
+  preview.addEventListener('close', () => details.replaceChildren())
+</script>
+</body>
+</html>

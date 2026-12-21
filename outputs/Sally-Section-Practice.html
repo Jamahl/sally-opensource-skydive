@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Sally · Section practice</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:980px;padding:24px;color:#202e2c;background:#fcfaf5;font:16px/1.5 system-ui}
+header{display:flex;gap:12px;flex-wrap:wrap;justify-content:space-between;color:#356557;font-size:13px;border-bottom:1px solid #bbc7bc;padding-bottom:14px}
+output{font-weight:650}section{display:grid;grid-template-columns:1.7fr 1fr;gap:28px}h1{font:600 clamp(30px,4vw,42px)/1.12 Georgia,serif;letter-spacing:-.03em}
+h2{margin:22px 0 12px;color:#396d5f;font:700 13px system-ui;text-transform:uppercase;letter-spacing:.12em}
+a{color:#126553;text-underline-offset:3px}a[aria-current]{background:#d6e9d1}cite,small{font:13px system-ui;color:#59605d}
+aside div{border-bottom:1px solid #bbc7bc;padding:10px 0}aside small{margin-left:8px}main p{max-width:46ch}
+@media(max-width:640px){section{grid-template-columns:1fr;gap:0}}
+</style>
+<header><strong>SALLY &ensp;/&ensp; SECTION PRACTICE</strong><output aria-live="polite">No stories selected</output></header>
+<section>
+<main>
+  <h2>Top stories</h2>
+  <h1><a href="https://news.invalid/main" data-story="Top story">The long journey home for the harbour ferries</a></h1>
+  <p>Say “Click on the first article in the Newest section”. The lighthouse story should turn green. Try “Open the second story under Newest” for the next one.</p>
+  <p>This page records your choices above. All links stay on this page.</p>
+</main>
+<aside>
+  <h2>Newest</h2>
+  <div><cite><a href="https://news.invalid/source">Coast Journal</a></cite><br>
+    <a href="https://news.invalid/one" data-story="Newest 1">Lighthouse reopens after a winter of repairs</a><small><a href="#one">Find</a></small></div>
+  <div><cite>Bay Weekly</cite><br>
+    <a href="https://news.invalid/two" data-story="Newest 2">A new bike route connects the two shores</a><small><a href="#two">Find</a></small></div>
+  <h2>Popular</h2>
+  <a href="https://news.invalid/other" data-story="Popular 1">Five quiet spots for watching whales</a>
+</aside>
+</section>
+<script>
+const choices = [];
+document.addEventListener("click", event => {
+  const link = event.target.closest("a");
+  if (!link) return;
+  event.preventDefault();
+  document.querySelector("[aria-current]")?.removeAttribute("aria-current");
+  link.setAttribute("aria-current", "true");
+  choices.push(link.dataset.story || "Other link");
+  document.querySelector("output").value = choices.join(" → ");
+});
+</script>
+</html>

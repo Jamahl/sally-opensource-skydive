@@ -1,0 +1,138 @@
+import Foundation
+
+public struct SallyError: LocalizedError, Sendable {
+    public let message: String
+    public var errorDescription: String? { message }
+    public init(_ message: String) { self.message = message }
+}
+
+public struct Plan: Equatable, Sendable {
+    public let actions: [Action]
+    public let answer: String
+
+    init(description: String) throws {
+        answer = String(description.trimmingCharacters(in: .whitespacesAndNewlines).prefix(480))
+        guard !answer.isEmpty else { throw SallyError("No image description was returned.") }
+        actions = []
+    }
+
+    public init(modelJSON: String) throws {
+        struct Reply: Decodable {
+            let actions: [String]
+            let answer: String?
+        }
+        let invalid = SallyError("Glimmer couldn’t produce a safe command. Try a shorter request.")
+        guard let reply = try? JSONDecoder().decode(Reply.self, from: Data(modelJSON.utf8)),
+              reply.actions.count <= 8 else { throw invalid }
+        // Glimmer sometimes encodes a visual answer as a two-item tuple.
+        // Consume the entire tuple as data. Never parse the description as a command.
+        if reply.answer == nil, reply.actions.count == 2, reply.actions[0] == "answer",
+           !reply.actions[1].trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            actions = []
+            answer = String(reply.actions[1].prefix(480))
+            return
+        }
+        answer = String((reply.answer ?? "").prefix(480))
+        actions = try reply.actions.map { line in
+            guard let parsed = Commands.parse(line), parsed.count == 1, let action = parsed.first,
+                  line.count < 1024, !line.unicodeScalars.contains(where: { $0.properties.isBidiControl })
+            else { throw invalid }
+            // The model cannot confirm itself, control the session or click arbitrary pixels.
+            switch action {
+            case .focusWindow, .search, .sectionLink, .dismissNotification, .dismissOverlay, .readNotification, .describeDisplay: throw invalid
+            case .findClick, .form, .setControl, .fieldReturn, .personal, .stop, .cancel, .help, .confirm, .cursorInfo, .closeWindow, .copyParagraph, .selectParagraph, .selectText, .menu, .input, .cursorLink, .pointer, .grid: throw invalid
+            default: return action
+            }
+        }
+        guard !actions.isEmpty || !answer.isEmpty else {
+            throw SallyError("I couldn’t match that. Try a field label or say “show grid”.")
+        }
+    }
+}
+
+public enum ActionPolicy {
+    public static let preference = "disabledReviewRules"
+    public static let groups = [
+        "Bluetooth", "Close window", "App menus", "Grid drag", "Terminal and automation apps",
+        "Return key", "Command W", "Command Q", "Other restricted shortcuts",
+        "Mixed command sequences", "Model-generated actions"
+    ]
+    public static let clickWords = "send submit post publish pay buy order purchase checkout book confirm delete remove erase trash share invite transfer allow install accept unsubscribe clear reset sign agree discard empty join approve place save".split(separator: " ").map(String.init)
+
+    public static func needsReview(_ actions: [Action], planned: Bool, request: String = "",
+                                   defaults: UserDefaults = .standard) -> Bool {
+        let disabled = Set(defaults.stringArray(forKey: preference) ?? [])
+        return !rules(actions, planned: planned, request: request).subtracting(disabled).isEmpty
+    }
+
+    public static func rules(_ actions: [Action], planned: Bool, request: String = "") -> Set<String> {
+        if actions.allSatisfy({ action in
+            switch action {
+            case .search, .playback, .history:
+                return !planned || Commands.parseSpeech(request)?.contains(action) == true
+            case .focusWindow(let name): return !planned && !restrictedApp(name)
+            case .sectionLink, .dismissNotification, .dismissOverlay, .readNotification, .describeDisplay: return !planned
+            case .closeTab:
+                return !planned || Commands.parseSpeech(request)?.contains(.closeTab) == true
+            case .visit, .browserVisit, .scroll, .settings, .webLink, .volume: return true
+            case .launch(let name): return !restrictedApp(name)
+            case .shortcut(let keys): return ["command t","command n","command l","command [","command ]","command r","control tab","control shift tab","command =","command -"].contains(keys)
+            default: return false
+            }
+        }) { return [] }
+        var rules = Set<String>()
+        if planned {
+            if actions.count == 1, case .click(let label) = actions.first,
+               !label.isEmpty, request.localizedCaseInsensitiveContains(label) {
+                return individualRules(.click(label))
+            }
+            rules.insert("Model-generated actions")
+        }
+        for action in actions {
+            rules.formUnion(individualRules(action))
+            guard actions.count > 1 else { continue }
+            switch action {
+            case .dismissNotification, .dismissOverlay, .findClick, .fieldReturn, .form, .setControl, .personal, .playback, .history, .visit, .browserVisit, .search, .launch, .settings, .scroll, .volume,
+                 .webLink, .sectionLink, .click, .focusWindow, .focus, .fill, .input(_, .some), .copyParagraph, .selectParagraph, .selectText, .closeTab,
+                 .shortcut("tab"), .shortcut("shift tab"), .shortcut("command t"), .shortcut("command a"),
+                 .shortcut("command x"), .shortcut("command c"), .shortcut("command v"),
+                 .shortcut("command b"), .shortcut("command i"), .shortcut("command u"): break
+            default: rules.insert("Mixed command sequences")
+            }
+        }
+        return rules
+    }
+
+    private static func restrictedApp(_ name: String) -> Bool {
+        name.range(of: #"(?i)terminal|iterm|console|script editor|automator|shell|warp|ghostty"#, options: .regularExpression) != nil
+    }
+
+    private static func individualRules(_ action: Action) -> Set<String> {
+        switch action {
+        case .bluetooth: return ["Bluetooth"]
+        case .menu: return ["App menus"]
+        case .closeWindow: return ["Close window"]
+        case .click(let label), .findClick(let label), .setControl(let label, _):
+            let words = Set(label.lowercased().split { !$0.isLetter && !$0.isNumber && $0 != "_" }.map(String.init))
+            return words.intersection(clickWords)
+        case .shortcut(let keys):
+            let immediate = ["tab","shift tab","control tab","control shift tab","command t","command shift t",
+                             "command n","command l","command [","command ]","command r","command =","command -",
+                             "command a","command c","command x","command v","command option shift v","command z",
+                             "command b","command i","command u","command g","command shift g","command p",
+                             "command left","command right","command up","command down","command m","command h",
+                             "command control f","command tab","command shift s","command space","command shift z","escape","space","left","right",
+                             "up","down","pageup","pagedown","home","end","delete","command f","command s"]
+            if immediate.contains(keys) { return [] }
+            switch keys {
+            case "return": return ["Return key"]
+            case "command w": return ["Command W"]
+            case "command q": return ["Command Q"]
+            default: return ["Other restricted shortcuts"]
+            }
+        case .grid(let action): return action.hasPrefix("drag ") ? ["Grid drag"] : []
+        case .launch(let name), .focusWindow(let name): return restrictedApp(name) ? ["Terminal and automation apps"] : []
+        default: return []
+        }
+    }
+}

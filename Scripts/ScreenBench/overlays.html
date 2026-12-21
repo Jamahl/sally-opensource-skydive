@@ -1,0 +1,60 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>Sally overlay test</title>
+<style>
+body{margin:0;font:20px system-ui;color:#19283f;background:#f7f8fa}
+main{margin:140px auto;width:680px}button{font:inherit;padding:6px 15px}
+#advance{position:fixed;left:15px;top:135px}
+.lower,.upper{position:fixed;left:0;right:0;padding:26px;color:white;background:#203958}
+.lower{bottom:0}.upper{top:0}.lower button,.upper button{float:right;margin-left:10px}
+[role=dialog]{background:white;position:fixed;top:40%;left:25%;width:48%;padding:20px;border:2px solid #203958}
+</style>
+<main><output>Ready</output><h1>Local article</h1>
+<button>Close account</button>
+<button id="advance">Next example</button></main>
+<template>
+  <div class="lower">
+    <button aria-label="Close this message" data-result="Donation dismissed">×</button>
+    <button>Donate</button>Support independent reporting.
+  </div>
+</template>
+<template>
+  <div role="dialog" aria-label="Cookie options">
+    <p>We use cookies</p>
+    <button>Accept all</button><button>Reject all</button>
+    <button data-result="Cookies dismissed">Not now</button>
+  </div>
+</template>
+<template>
+  <div role="dialog" aria-label="Cookie options">
+    <p>We use cookies</p>
+    <button>Accept all</button><button>Reject all</button>
+    <button>Accept and close</button><button>Close account</button>
+    <button aria-label="Accept all">×</button><button aria-label="Decline">Close</button>
+    <button aria-label="Pay now">Dismiss</button><button title="Accept all">Not now</button>
+  </div>
+</template>
+<template>
+  <div class="upper">Try our newsletter <button>Dismiss</button></div>
+  <div class="lower">Support our work <button data-result="Bottom dismissed">Close</button></div>
+</template>
+<section></section>
+<script>
+const result = document.querySelector("output")
+const panels = document.querySelector("section")
+const tests = document.querySelectorAll("template")
+let step = 0
+document.onclick = event => {
+  const button = event.target.closest("button")
+  if (!button || result.value === "Unexpected action") return
+  if (button.id === "advance" && step < tests.length) {
+    panels.replaceChildren(tests[step++].content.cloneNode(true))
+    result.value = "Example " + step
+    return
+  }
+  result.value = button.dataset.result ?? "Unexpected action"
+  if (button.dataset.result) button.parentElement.remove()
+}
+document.querySelector("#advance").click()
+</script>

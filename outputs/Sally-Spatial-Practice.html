@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Sally Spatial Lab</title>
+<style>
+  * { box-sizing:border-box }
+  body { margin:55px; font:17px/1.5 system-ui; color:#23233d; background:white; display:grid; grid-template-columns:356px minmax(280px,440px); gap:16px clamp(32px,6vw,96px) }
+  main { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px }
+  button { border:none; border-radius:10px; height:48px; color:inherit; background:#edf0fa; font:inherit; cursor:pointer }
+  button.active { box-shadow:0 0 0 3px #604be3 }
+  button:focus-visible { outline:3px solid #7461ec; outline-offset:4px }
+  aside { grid-column:2; grid-row:1/3 }
+  strong { color:#5342cf; letter-spacing:.09em; font-size:12px }
+  h1 { font-size:32px; margin:6px 0 12px; letter-spacing:-.04em }
+  ol { padding-left:22px; margin:0 0 18px }
+  li { margin-bottom:10px }
+  small { display:block; color:#5a5a77 }
+  p { margin:0; padding:16px; border-radius:12px; background:#f2efff; color:#4433ab; font-weight:600 }
+  section { display:flex; gap:16px; margin-top:24px }
+  section button { width:48px; padding:10px }
+  section button:nth-child(2) { background:#223; color:white }
+  svg { fill:none; stroke:currentColor; stroke-linecap:round; stroke-width:2 }
+  @media(max-width:790px) { body { margin:24px auto; width:min(356px,90%); grid-template-columns:1fr } aside { grid-area:auto } }
+</style>
+<main>
+  <button>Alpha</button><button>Bravo</button>
+  <button>Charlie</button><button>Delta</button>
+  <button>Echo</button><button>Foxtrot</button>
+  <section>
+    <button data-name="Cross"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 5L19 19M19 5L5 19"/></svg></button>
+    <button data-name="Plus"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3V21M3 12H21"/></svg></button>
+    <button data-name="Search"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="M15 15L21 21"/></svg></button>
+  </section>
+</main>
+<p role="status">Waiting for a click</p>
+<aside>
+  <strong>SALLY / PRACTICE</strong>
+  <h1>Try a follow-up</h1>
+  <ol>
+    <li>Say “Click Alpha” and wait for it to light up.</li>
+    <li>Within 15 seconds, say “The one underneath that”. Charlie should light up.</li>
+    <li>Say “The one to the right of that”. Look for Delta.</li>
+    <li>Try “Click the magnifying glass in the main content”. The result should say Search.</li>
+  </ol>
+  <small>The three icons deliberately have no accessible names to test visual recognition. Enable Screen Recording for that step. All buttons stay on this page.</small>
+</aside>
+<script>
+  let count = 0
+  document.querySelectorAll("button").forEach(button => button.onclick = () => {
+    document.querySelectorAll("button").forEach(item => item.classList.toggle("active", item === button))
+    document.querySelector("p").textContent = (button.dataset.name || button.innerText) + " " + (++count)
+  })
+</script>
+</html>

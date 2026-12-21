@@ -1,0 +1,93 @@
+import Testing
+import SallyCore
+
+@Suite struct DesktopTests {
+    @Test func windowsAndRelativeClicks() {
+        #expect(Commands.parseSpeech("switch to the Downloads window") == [.focusWindow("Downloads")])
+        #expect(Commands.parseSpeech("focus the window on the right") == [.focusWindow("right")])
+        #expect(Commands.parseSpeech("switch to the window under my mouse") == [.focusWindow("under the cursor")])
+        #expect(Commands.parseSpeech("switch to the Cursor window") == [.focusWindow("Cursor")])
+        #expect(Commands.parseSpeech("click Preview in the Notes window") == [.focusWindow("Notes"), .click("Preview")])
+        #expect(Commands.parseSpeech("click Preview in the window on the left") == [.focusWindow("left"), .click("Preview")])
+        #expect(Commands.parseSpeech("click Preview in this window") == [.click("Preview")])
+        #expect(Commands.parseSpeech("the one underneath that") == [.click("one underneath that")])
+        #expect(Commands.parseSpeech("click Alpha then click the button above Delta") == [.click("Alpha"), .click("button above Delta")])
+        #expect(Commands.parseSpeech("click the gear icon") == [.click("gear")])
+        #expect(Commands.parseSpeech("type the one underneath that") == [.type("the one underneath that")])
+        #expect(Commands.parseSpeech("dictate click Preview in the Notes window") == [.type("click Preview in the Notes window")])
+        #expect(ActionPolicy.rules([.focusWindow("Notes"), .click("Delete")], planned: false).contains("delete"))
+        #expect(ActionPolicy.rules([.focusWindow("Notes"), .click("Preview")], planned: false).isEmpty)
+        #expect(throws: SallyError.self) { try Plan(modelJSON: #"{"actions":["focus the Finder window"]}"#) }
+    }
+
+    let update = VisibleBanner(id: "one", description: "Software Update, Close Apps Before Scheduled Update, Some apps may prevent your Mac from installing the software update later.", title: "Close Apps Before Scheduled Update")
+    let message = VisibleBanner(id: "two", description: "Messages, Ben, Open System Settings and close the update notification.", title: "Ben")
+
+    @Test func resolvesUpdateAcrossForegroundApps() throws {
+        let command = "Close the Settings notification"
+        #expect(Commands.parseSpeech(command) == [.dismissNotification("settings")])
+        #expect(Commands.parse(command) == [.dismissNotification("settings")])
+        #expect(BrowserRequest(command) == nil)
+        for query in ["settings", "system settings", "update", "macOS update", "scheduled update", "software update"] {
+            #expect(try VisibleBanner.select(query, from: [message, update]) == update)
+        }
+        let plain = VisibleBanner(id: "plain", description: "Close Apps Before Scheduled Update, Some apps may prevent installation.", title: update.title)
+        #expect(try VisibleBanner.select("settings", from: [plain]) == plain)
+        #expect(try VisibleBanner.select("messages", from: [update, message]) == message)
+        #expect(try VisibleBanner.select("", from: [message]) == message)
+    }
+
+    @Test func rejectsMissingAmbiguousAndMisleadingBanners() {
+        let other = VisibleBanner(id: "three", description: "System Settings, New sign-in", title: "New sign-in")
+        let decoy = VisibleBanner(id: "four", description: "Slack, Close Apps Before Scheduled Update, System Settings", title: update.title)
+        #expect(throws: SallyError.self) { try VisibleBanner.select("settings", from: [message, decoy]) }
+        #expect(throws: SallyError.self) { try VisibleBanner.select("settings", from: [update, other]) }
+        #expect(throws: SallyError.self) { try VisibleBanner.select("", from: [message, update]) }
+        #expect(throws: SallyError.self) { try VisibleBanner.select("", from: []) }
+        #expect(throws: SallyError.self) { try VisibleBanner.select("mail", from: [message]) }
+        #expect(throws: SallyError.self) { try VisibleBanner.select("...", from: [other]) }
+    }
+
+    @Test func onlySingleDismissalActions() {
+        #expect(VisibleBanner.isDismissal("Name:Close\nTarget:0x1234"))
+        #expect(VisibleBanner.isDismissal("AXDismiss"))
+        for name in ["AXPress", "AXShowMenu", "Name:Clear All", "Name:Close All", "Name:Close Apps Before Scheduled Update", "Name:Install", "Name:Reply", "AXCancel"] {
+            #expect(!VisibleBanner.isDismissal(name))
+        }
+        #expect(!ActionPolicy.needsReview([.dismissNotification("settings")], planned: false))
+        #expect(ActionPolicy.needsReview([.dismissNotification("")], planned: true))
+        #expect(throws: SallyError.self) { try Plan(modelJSON: #"{"actions":["close the Settings notification"]}"#) }
+    }
+
+    @Test func keepsSystemAndWindowRequestsSeparate() {
+        #expect(Commands.parse("describe my whole screen") == [.describeDisplay("describe my whole screen")])
+        #expect(Commands.parse("What can you see on this screen?") == [.describeDisplay("what can you see on this screen")])
+        #expect(Commands.parse("describe this window") == nil)
+        #expect(Commands.parse("click Notifications") == [.click("Notifications")])
+        #expect(Commands.parse("close the window") == [.closeWindow])
+        #expect(Commands.parse("close this tab too") == [.closeTab])
+        #expect(Commands.parse("read the Settings notification") == [.readNotification("settings")])
+        #expect(Commands.parse("close the notification from Mail") == [.dismissNotification("mail")])
+        #expect(Commands.parse("close all notifications") == nil)
+        #expect(Commands.parse("dismiss the cookie banner") == [.dismissOverlay("cookie banner")])
+        #expect(!Commands.unresolvedNotification("dismiss the cookie banner"))
+        #expect(Commands.parse("dismiss the notification on this page") == nil)
+        #expect(Commands.unresolvedNotification("please close all notifications"))
+        #expect(!Commands.unresolvedNotification("type close all notifications"))
+        #expect(Commands.parseSpeech("don't close that notification") != [.dismissNotification("")])
+        #expect(Commands.parseSpeech("close the notification, no wait") != [.dismissNotification("")])
+        #expect(Commands.parse("type into the input box close that notification") == [.input(field: nil, value: "close that notification")])
+    }
+
+    @Test func pageOverlays() {
+        #expect(Commands.parseSpeech("Can you get rid of that banner?") == [.dismissOverlay("banner")])
+        #expect(Commands.parseSpeech("dismiss the donation pop up") == [.dismissOverlay("donation popup")])
+        #expect(Commands.parseSpeech("close that cookie consent banner") == [.dismissOverlay("cookie consent banner")])
+        #expect(Commands.parseSpeech("hide the banner at the bottom of the page") == [.dismissOverlay("banner at the bottom of the page")])
+        #expect(Commands.parseSpeech("close the Settings banner") == [.dismissNotification("settings")])
+        #expect(Commands.parse("type get rid of that banner") == [.type("get rid of that banner")])
+        #expect(Commands.parse("get rid of that banner then scroll down") == [.dismissOverlay("banner"), .scroll("down")])
+        #expect(!ActionPolicy.needsReview([.dismissOverlay("banner")], planned: false))
+        #expect(throws: SallyError.self) { try Plan(modelJSON: #"{"actions":["dismiss the banner"]}"#) }
+    }
+}
