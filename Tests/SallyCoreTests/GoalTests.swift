@@ -103,3 +103,59 @@ import Testing
         } catch { #expect(actions == GoalLoop.limit) }
     }
 }
+
+extension GoalTests {
+    @Test func verifiedFormContinuation() async throws {
+        let moved = GoalScene(app: "Chrome", title: "Practice", controls: [.init(id: 17, role: "button", name: "Preview")])
+        let result = GoalScene(app: "Chrome", title: "Practice", controls: [], text: ["Form preview"])
+        var calls = [Action]()
+        var reads = 0
+        let outcome = try await GoalLoop.run(goal: "Put Perth as my city and show me the preview", initial: screen,
+            refresh: { reads += 1; return reads == 1 ? moved : result },
+            decide: { _,_ in Issue.record("Unnecessary inference"); return .init(.done) },
+            perform: { move, _ in
+                calls.append(move.action)
+                if calls.count == 2 { #expect(move.control?.id == 17) }
+                return .observed(moved, "updated")
+            })
+        #expect(outcome.actions == 2 && reads == 2)
+        #expect(calls == [.fill("City", "Perth"), .click("Preview")])
+    }
+
+    @Test func neverReplayUnverifiedPreview() async {
+        var calls = 0
+        do {
+            _ = try await GoalLoop.run(goal: "Put Perth in City and show me Preview", initial: screen,
+                refresh: { screen }, decide: { _,_ in .init(.done, value: "Done") },
+                perform: { _,_ in calls += 1; return .observed(screen, "unrelated change") })
+            Issue.record("Accepted missing preview")
+        } catch { #expect(calls == 2) }
+    }
+}
+
+extension GoalTests {
+    @Test func prematureCompletionNeedsEvidence() async throws {
+        var steps = [GoalStep(.fill, id: 1, value: "Perth"), .init(.done, value: "Done"),
+                     .init(.click, id: 4), .init(.done, value: "Options opened")]
+        var actions = [Action]()
+        let result = try await GoalLoop.run(goal: "Use Perth as the city and click Options", initial: screen,
+            refresh: { screen }, decide: { request, _ in
+                if steps.count == 2 { #expect(!request.feedback.isEmpty) }
+                return steps.removeFirst()
+            }, perform: { move, _ in
+                actions.append(move.action)
+                return .observed(screen, "verified")
+            })
+        #expect(result.actions == 2 && actions == [.fill("City", "Perth"), .click("Options")])
+    }
+}
+
+extension GoalTests {
+    @Test func wrongFinalClickIsNotSuccess() async throws {
+        var steps = [GoalStep(.click, id: 2), .init(.done, value: "All done")]
+        let outcome = try await GoalLoop.run(goal: "Use Perth as the city and click Options", initial: screen,
+            refresh: { screen }, decide: { _,_ in steps.removeFirst() },
+            perform: { _,_ in .observed(screen, "changed") })
+        #expect(outcome.needsInput && outcome.actions == 1)
+    }
+}

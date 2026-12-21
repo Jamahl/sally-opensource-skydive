@@ -11,7 +11,7 @@ final class MouseGrid {
         panel = nil
     }
 
-    func run(_ command: String) async throws {
+    func run(_ command: String, target app: Target) async throws {
         try Task.checkCancellation()
         if command == "hide" { return hide() }
         if command == "show" { return try show() }
@@ -35,6 +35,21 @@ final class MouseGrid {
             return
         }
         try checkAccess()
+        if verb == "link" || verb == "button" {
+            let locked = try await app.locked()
+            guard isVisible, panel?.contentView === grid, grid.region.cell(number) == cell else {
+                throw SallyError("The grid changed. Choose the cell again.")
+            }
+            // Exclude the overlay itself from the system-wide Accessibility hit test.
+            panel?.orderOut(nil)
+            do { try await locked.clickInside(cell, role: verb) }
+            catch {
+                if panel?.contentView === grid { panel?.orderFrontRegardless() }
+                throw error
+            }
+            guard panel?.contentView === grid else { return }
+            return hide()
+        }
         let target = cell.center
         hide()
         if parts.count == 4, parts[0] == "drag", parts[2] == "to",

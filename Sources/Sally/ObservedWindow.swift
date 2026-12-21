@@ -8,15 +8,22 @@ struct ObservedWindow: @unchecked Sendable {
     let snapshot: ControlSnapshot
     let scene: GoalScene
     private let states: [Int: Int]
+    private let pointed: AXUIElement?
 
-    init(controls: MacControls, app: String, goal: String) throws {
+    init(controls: MacControls, app: String, goal: String, previous: ClickAnchor? = nil) throws {
         let state = try controls.taskSnapshot(forPlanner: true)
+        // Attach context to existing IDs only. Neither pointer coordinates nor
+        // a prior page's labels are carried over as new target candidates.
+        let prior = (try? previous?.resolve(in: state)) == nil ? nil : previous?.element
+        let pointed = goal.contains(#/(?i)\b(mouse|cursor|pointer|hovering|pointing|here|this one)\b/#)
+            ? CGEvent(source: nil).flatMap { controls.atPoint($0.location, systemWide: true)?.element } : nil
+        self.pointed = pointed
         let terms = Set(goal.lowercased().split { !$0.isLetter && !$0.isNumber }.filter { $0.count >= 3 })
         let ranked = state.targets.indices.map { index in
             let (label, element) = state.targets[index]
             let relevant = label.name.lowercased().split { !$0.isLetter && !$0.isNumber }.contains { terms.contains($0) }
             let score = (element == state.focused ? 8 : 0) + (relevant ? 4 : 0) + (label.role == "field" ? 2 : 0)
-            return (index, score)
+            return (index, score + (element == prior || element == pointed ? 16 : 0))
         }.sorted { $0.1 > $1.1 }
         var flags = [Int:Int]()
         var items = [GoalControl]()
@@ -24,6 +31,9 @@ struct ObservedWindow: @unchecked Sendable {
             try Task.checkCancellation()
             let (label, element) = state.targets[index]
             var status = element == state.focused ? "focused" : ""
+            if element == pointed { status += " under-pointer" }
+            if element == prior { status += " last-clicked" }
+            status = status.trimmingCharacters(in: .whitespaces)
             if let region = label.region { status += (status.isEmpty ? "" : " ") + region.rawValue }
             if ["checkbox","switch","radio","tab"].contains(label.role),
                let number = try? controls.taskValue(element, label: label) as? NSNumber {
@@ -49,7 +59,7 @@ struct ObservedWindow: @unchecked Sendable {
 
     func validate(_ item: GoalControl, against live: Self) throws -> Int {
         let previous = item.id - 1
-        guard samePage(as: live), snapshot.targets.indices.contains(previous) else { throw SallyError("The page changed.") }
+        guard pointed == live.pointed, samePage(as: live), snapshot.targets.indices.contains(previous) else { throw SallyError("The page changed.") }
         let original = snapshot.targets[previous]
         let matches = live.snapshot.targets.indices.filter {
             let candidate = live.snapshot.targets[$0].label

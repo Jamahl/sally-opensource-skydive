@@ -116,3 +116,118 @@ struct WindowFocus {
         throw changed
     }
 }
+
+/// Chrome's Accessibility tab strip exposes titles but often omits the URL.
+/// Read regular windows locally. Only integer identifiers enter the selection script.
+enum ChromeTabs {
+    struct Choices: Error {
+        let query: String
+        let tabs: [Tab]
+        let pid: pid_t
+        let expires = ContinuousClock.now + .seconds(12)
+
+        var message: String {
+            let names = tabs.prefix(3).enumerated().map { "\($0.offset+1). " + $0.element.title.prefix(38) }
+            return names.joined(separator: " · ") + ". Say “first”, “second” or “last”."
+        }
+    }
+
+    struct Tab: Equatable, Sendable {
+        let window: Int
+        let id: Int
+        let address: String
+        let title: String
+    }
+
+    static let inventory = """
+    tell application id "com.google.Chrome"
+        set foundWindows to {}
+        repeat with w in windows
+            if mode of w is "normal" then
+                set end of foundWindows to {id of w, id of every tab of w, URL of every tab of w, title of every tab of w}
+            end if
+        end repeat
+        return foundWindows
+    end tell
+    """
+
+    static func selection(_ tab: Tab) -> String {
+        """
+        tell application id "com.google.Chrome"
+            set w to window id \(tab.window)
+            if mode of w is not "normal" then return false
+            set tabIDs to id of every tab of w
+            repeat with i from 1 to count tabIDs
+                if (item i of tabIDs as text) is "\(tab.id)" then
+                    set active tab index of w to i
+                    if (id of active tab of w as text) is not "\(tab.id)" then return false
+                    if minimized of w then set minimized of w to false
+                    set index of w to 1
+                    activate
+                    return ((id of active tab of front window as text) is "\(tab.id)")
+                end if
+            end repeat
+            return false
+        end tell
+        """
+    }
+
+    @MainActor private static func send(_ source: String) throws -> NSAppleEventDescriptor {
+        try Task.checkCancellation()
+        var error: NSDictionary?
+        guard let script = NSAppleScript(source: source) else { throw SallyError("Chrome tab lookup is unavailable.") }
+        let result = script.executeAndReturnError(&error)
+        if let error {
+            if error[NSAppleScript.errorNumber] as? Int == -1743 {
+                throw SallyError("Allow Sally to control Google Chrome in System Settings → Privacy & Security → Automation.")
+            }
+            throw SallyError("Chrome couldn’t verify its tabs. Please try again.")
+        }
+        return result
+    }
+
+    static func matches(_ query: String, in data: NSAppleEventDescriptor) throws -> [Tab] {
+        let changed = SallyError("Chrome’s tabs changed. Please ask again.")
+        var result = [Tab]()
+        for i in 0..<data.numberOfItems {
+            guard let w = data.atIndex(i+1), let window = w.atIndex(1)?.stringValue.flatMap(Int.init),
+                  let ids = w.atIndex(2), let urls = w.atIndex(3), let titles = w.atIndex(4),
+                  ids.numberOfItems == urls.numberOfItems, ids.numberOfItems == titles.numberOfItems else { throw changed }
+            for j in 0..<ids.numberOfItems {
+                guard let address = urls.atIndex(j+1)?.stringValue, let title = titles.atIndex(j+1)?.stringValue,
+                      Commands.tabMatches(query, address: address, title: title) else { continue }
+                guard let id = ids.atIndex(j+1)?.stringValue.flatMap(Int.init) else { throw changed }
+                result.append(Tab(window: window, id: id, address: address, title: title))
+            }
+        }
+        return result
+    }
+
+    @MainActor static func activate(_ query: String, number: Int?, expected: Tab?, from pid: pid_t) async throws -> Target {
+        let browsers = NSRunningApplication.runningApplications(withBundleIdentifier: "com.google.Chrome")
+        guard browsers.count == 1, let chrome = browsers.first else {
+            throw SallyError("I need one running copy of Google Chrome to find an open tab.")
+        }
+        let tabs = try matches(query, in: send(inventory))
+        guard !tabs.isEmpty else { throw SallyError("No open \(query) tab in regular Chrome windows.") }
+        let tab: Tab
+        if let expected {
+            guard tabs.contains(expected) else { throw SallyError("That tab changed. Find it again.") }
+            tab = expected
+        } else {
+            guard tabs.count == 1 || number != nil else { throw Choices(query: query, tabs: tabs, pid: pid) }
+            let index = (number ?? 1) - 1
+            guard tabs.indices.contains(index) else { throw SallyError("Only \(tabs.count) matching Chrome tabs.") }
+            tab = tabs[index]
+        }
+        guard !chrome.isTerminated, Target.foreground?.processIdentifier == pid,
+              try send(selection(tab)).booleanValue else { throw SallyError("The window or tab changed. Ask again.") }
+        for _ in 0..<25 {
+            try Task.checkCancellation()
+            if chrome.isActive, let locked = try? await Target(chrome).locked(),
+               locked.identity?.document == tab.address { return locked }
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        throw SallyError("Chrome switched tabs, but I couldn’t verify the page. Check Chrome.")
+    }
+}

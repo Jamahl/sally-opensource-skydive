@@ -1,0 +1,68 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Sally article test</title>
+<style>
+body { margin:0; font:18px/1.6 system-ui }
+#shell { min-height:100vh }
+article { max-width:680px; margin:auto; padding:50px 0 }
+output,button { position:fixed; top:5px; z-index:5; background:white }
+button { right:10px }
+.cover { position:fixed; inset:0 auto 0 0; width:calc(50% - 260px); background:#444 }
+.full { width:100% }
+.hero { height:110vh }
+</style>
+<output aria-live="polite"></output><button>Next example</button>
+<div id="shell"></div>
+<template>
+  <article><main>
+    <h1>Harbour dispatch</h1>
+    <div class="hero"></div>
+    <div class="player">Watch the evening news update.</div>
+    <div>Photography supplied by a local sailing club.</div>
+    <h2 class="dek">A summary of the morning's events.</h2>
+    <p><strong>Two boats</strong> returned after a long night at sea.</p>
+    <p data-target>The second vessel carried <em>three</em> passengers from <a href="#wrong">the island</a>. It came alongside before dawn.</p>
+    <p>Crews returned to the harbour at midday.</p>
+  </main></article>
+</template>
+<template>
+  <main><article class="article-body"><p>The first report arrived.</p>
+    <p data-target>The long second report describes the pier and the restoration work along the harbour wall. A group of volunteers helped the crew carry all the equipment back to shore before the sun set.</p>
+    <p>The final report arrived the next morning.</p>
+  </article></main><div class="cover"></div>
+</template>
+<template>
+  <main><article><p>A short introduction.</p>
+    <p onclick="fail()">This text is really an interactive control.</p>
+  </article></main>
+</template>
+<template>
+  <main><article><p>A short introduction.</p><p>This text is behind a full-screen overlay.</p></article></main>
+  <div class="cover full" onclick="fail()"></div>
+</template>
+<script>
+const shell = document.querySelector('#shell')
+const statusLine = document.querySelector('output')
+const examples = document.querySelectorAll('template')
+let number = 0
+const fail = () => { statusLine.value = 'Unexpected activation' }
+const handleNext = () => {
+  shell.replaceChildren(examples[number++].content.cloneNode(true))
+  scrollTo(0, 0)
+  statusLine.value = 'Example ' + number
+}
+shell.addEventListener('click', event => {
+  if (event.target.closest('a')) { event.preventDefault(); fail() }
+})
+document.onselectionchange = () => {
+  const selection = getSelection()
+  if (selection.isCollapsed || statusLine.value === 'Unexpected activation') return
+  const target = shell.querySelector('[data-target]')
+  if (target?.contains(selection.anchorNode) && selection.toString().trim() === target.innerText.trim()) {
+    statusLine.value = 'Selected ' + number
+  } else fail()
+}
+document.querySelector('button').onclick = handleNext
+handleNext()
+</script>

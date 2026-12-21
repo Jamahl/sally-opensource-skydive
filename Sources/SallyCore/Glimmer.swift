@@ -4,8 +4,8 @@ import Synchronization
 /// Only the per-user model and a numeric loopback endpoint are accepted.
 public final class Glimmer: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
     public static let model = "muse-glimmer-1.5:latest"
-    private let endpoint: URL
-    private let session: URLSession
+    let endpoint: URL
+    let session: URLSession
 
     public override init() {
         endpoint = URL(string: "http://127.0.0.1:11437/api/")!
@@ -167,9 +167,9 @@ public final class Glimmer: NSObject, URLSessionTaskDelegate, @unchecked Sendabl
         return request.verifiedAction(token: token)
     }
 
-    private func post(_ path: String, _ body: [String: Any], timeout: TimeInterval = 60,
+    func post(_ path: String, _ body: [String: Any], timeout: TimeInterval = 60,
                       model: String = Glimmer.model) async throws -> [String: Any] {
-        var request = URLRequest(url: endpoint.appendingPathComponent(path))
+        var request = URLRequest(url: URL(string: path, relativeTo: endpoint)!.absoluteURL)
         request.timeoutInterval = timeout
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")

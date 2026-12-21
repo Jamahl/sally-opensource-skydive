@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sally · Local vision benchmarks</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f5f7;color:#162239;font:15px/1.5 -apple-system,BlinkMacSystemFont,Arial,sans-serif}
+main{max-width:1160px;margin:auto;padding:42px 24px}header{border-bottom:1px solid #bac6d4;padding-bottom:19px}
+small{font-size:12px;text-transform:uppercase;letter-spacing:.12em;font-weight:650;color:#526587}
+h1,h2,p{margin:0 0 10px}h1{font-size:clamp(28px,4.5vw,46px);letter-spacing:-.04em}h2{font-size:23px;letter-spacing:-.025em;margin-top:28px}
+p{color:#46546c;max-width:88ch}.card{background:white;border:1px solid #dce2ec;margin:14px 0;border-radius:14px;overflow:auto}
+table{border-collapse:collapse;width:100%;white-space:nowrap;font-variant-numeric:tabular-nums}
+td,th{padding:12px 14px;text-align:right;border-bottom:1px solid #eef1f7}td:first-child,th:first-child{text-align:left;font-weight:600}
+th{font-size:12px;color:#50617d;background:#fafbfc}tr:last-child td{border:none}.good,.correct{color:#007452}.wrong{color:#b12c23}.miss,.invalid{color:#885605}
+button,select{padding:10px 14px;border:1px solid #ccd7e6;border-radius:9px;background:white;font:inherit;color:inherit;cursor:pointer}
+nav{display:flex;gap:8px;margin:16px 0}select{flex:1;min-width:0}figure{margin:0;position:relative;align-self:start}
+img,svg{width:100%;height:auto;display:block}svg{position:absolute;inset:0}article{display:grid;grid-template-columns:1.6fr 1fr;gap:16px;align-items:start}
+article .card{margin:0}#details{padding:16px}#details button{display:flex;width:100%;justify-content:space-between;border:1px solid transparent;gap:5px;padding:10px 7px;text-align:left;font-size:13px}
+#details button[aria-pressed=true]{border-color:#98ade4;background:#edf2ff}#detail{margin:14px 6px 2px;font-size:14px}
+@media(max-width:850px){article{grid-template-columns:1fr}main{padding:22px 14px}td,th{padding:10px}}
+</style>
+<main><header><small>Sally &nbsp; / &nbsp; Local Ollama &nbsp; / &nbsp; M5 Pro · 48 GB</small>
+<h1>Which model finds the right control?</h1>
+<p id="intro"></p></header>
+<h2>Find the click on a full screenshot</h2>
+<p>20 requests on seven synthetic browser pages. A hit lands inside the intended rectangle. Five requests need no click. Compare the native MolmoWeb2 agent format with a constrained JSON response. Rows marked 640 use a 640 × 360 image. All other rows use 1280 × 720.</p>
+<div id="point" class="card"></div>
+<h2>Choose between two labelled controls</h2>
+<p>48 requests, each tested twice with the A and B labels reversed. The model sees only the prompt and the 384 × 256 image. D1 uses its decision endpoint.</p>
+<div id="pick" class="card"></div>
+<h2>Inspect each decision</h2>
+<p>Choose a request and a model. Green outlines mark valid targets. The dot shows the prediction. No click was executed.</p>
+<nav><button id="prev" aria-label="Previous case">←</button><select id="cases" aria-label="Request"></select><button id="next" aria-label="Next case">→</button></nav>
+<article><figure class="card"><img id="screen" alt="Selected synthetic test screen"><svg id="marks" aria-hidden="true"></svg></figure>
+<section id="details" class="card"></section></article>
+<h2>How to read the results</h2>
+<p>Correct includes successful clicks and correct abstentions. Wrong clicks include clicks when the model should have abstained. A miss is an explicit abstention with a valid target. Invalid includes incomplete and unsupported actions. Predictions were never executed.</p>
+<p>Times cover each local HTTP request through its completed reply, with one initial warm-up excluded per run. The p95 is the nearest-rank 95th percentile. Counts under 200 ms include only correct decisions. Speech, capture, verification and execution are excluded. Screens repeat, so caching can affect timings.</p>
+<p>Agent mode uses the MolmoWeb2 system prompt and normalized tool coordinates. JSON mode requests a normalized point or abstention. The extra MiMo pixels trial requested literal screenshot coordinates after normalized outputs exceeded the expected range. MiMo is Xiaomi’s distilled Qwen 9B. Results characterize these local configurations on a small fixed test, without live websites, private data or multi-step navigation.</p>
+</main>
+<script>
+const data=__DATA__, el=id=>document.getElementById(id)
+el('intro').textContent=data.rows.length+' local predictions. Compare accuracy, wrong clicks and response time, then inspect the individual screens.'
+for(const task of ['point','pick']){
+ const rows=data.summary.filter(r=>(r.format==='choice')===(task==='pick')).sort((a,b)=>b.correct-a.correct||a.median-b.median)
+ el(task).innerHTML='<table><tr>'+['Model','Correct','Hits','Held back','Wrong clicks','Miss','Invalid','Median ms','p95 ms','Correct ≤200 ms'].map(x=>'<th>'+x+'</th>').join('')+'</tr>'+rows.map(r=>'<tr>'+[r.label+(task==='point'?' · '+r.format:''),r.correct+'/'+r.n,r.hits+'/'+r.targets,r.abstain+'/'+r.blocked,r.wrong,r.miss,r.invalid,r.median,r.p95,r.fast].map((x,i)=>'<td class="'+(i===1?'good':i===4&&x?'wrong':'')+'">'+x+'</td>').join('')+'</tr>').join('')+'</table>'
+}
+const choose=el('cases')
+data.cases.forEach(c=>choose.add(new Option(c.id+'   ·   '+c.phrase)))
+let preferred=''
+function show(){
+ const c=data.cases[choose.selectedIndex], pick=c.task==='pick'
+ const list=data.rows.filter(x=>x.id===c.id)
+ const name=r=>r.label+(pick?'':' · '+r.format)
+ const cur=list.find(r=>name(r)===preferred)||list[0]
+ el('screen').src='data:image/png;base64,'+data.images[c.image||c.id]
+ const marks=el('marks')
+ marks.setAttribute('viewBox',pick?'0 0 384 256':'0 0 1280 720')
+ const box=v=>v==='N'||v==null?null:pick?[155,56+124*c.options[v].row,360,106+124*c.options[v].row]:v
+ const b=box(cur.expected),p=box(cur.prediction)
+ marks.innerHTML=b?'<rect x="'+b[0]+'" y="'+b[1]+'" width="'+(b[2]-b[0])+'" height="'+(b[3]-b[1])+'" rx="5" stroke="#00b779" stroke-width="'+(pick?3:5)+'" fill="#00b77915"/>':''
+ if(p) marks.innerHTML+='<circle cx="'+(pick?p[0]+12:p[0])+'" cy="'+(pick?p[1]+12:p[1])+'" r="'+(pick?7:13)+'" stroke="white" stroke-width="3" fill="'+(cur.outcome==='correct'?'#00936b':'#e73524')+'"/>'
+ const panel=el('details');panel.replaceChildren()
+ for(const r of list){
+  const btn=document.createElement('button');btn.setAttribute('aria-pressed',r===cur)
+  btn.innerHTML='<b>'+name(r)+'</b><span class="'+r.outcome+'">'+r.outcome+' · '+Math.round(r.ms)+' ms</span>'
+  btn.onclick=()=>{preferred=name(r);show()}; panel.append(btn)
+ }
+ const desc=document.createElement('p');desc.id='detail'
+ desc.textContent='Expected '+(b?(pick?cur.expected:'a click inside the box'):'no click')+'. Returned '+(p?(pick?cur.prediction:p.map(Math.round).join(', ')+' px'):cur.prediction==='N'?'no click':'no valid decision')+'.'
+ panel.append(desc)
+}
+choose.onchange=show
+for(const [id,d] of [['prev',-1],['next',1]]) el(id).onclick=()=>{choose.selectedIndex=(choose.selectedIndex+d+choose.length)%choose.length;show()}
+show()
+</script></html>

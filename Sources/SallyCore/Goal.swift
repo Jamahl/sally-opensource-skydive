@@ -122,6 +122,9 @@ extension GoalRequest {
         let value = step.value.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !readOnly, value.utf8.count <= 1024, value.rangeOfCharacter(from: .controlCharacters) == nil,
               !value.unicodeScalars.contains(where: { $0.properties.isBidiControl }) else { throw invalid }
+        if Commands.requiresObjectLookup(goal), [.fill, .open, .focus].contains(step.tool) {
+            throw SallyError("Choose the requested object instead of a text field or app.")
+        }
         let action: Action
         var target: GoalControl?
         if [.click, .fill, .focus].contains(step.tool) {

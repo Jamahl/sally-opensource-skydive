@@ -63,6 +63,90 @@ import SallyCore
         try await submit("search for the best decision models", from: "chrome://newtab/")
         let second = try await verify("the best decision models")
         try await submit("open a new tab and search for example.com", from: second)
-        _ = try await verify("example.com")
+        let search = try await verify("example.com")
+        try Keyboard.shortcut("command l", pid: pid)
+        try await Task.sleep(for: .milliseconds(120))
+        let original = "https://example.com/au/story?q=x%20y#section"
+        guard let bar = asElement(controls.app.read("AXFocusedUIElement")),
+              Node(bar)?.label?.isAddressBar == true,
+              AXUIElementSetAttributeValue(bar, "AXValue" as CFString, original as CFString) == .success else {
+            throw SallyError("Could not prepare test address.")
+        }
+        try await submit("replace au with uk in the address bar", from: search)
+        guard bar.read("AXValue") as? String == "https://example.com/uk/story?q=x%20y#section",
+              try controls.windowIdentity().document == search else { throw SallyError("Wrong edit or navigated early.") }
+        try await submit("replace uk with fr in the address bar and press enter", from: search)
+        for _ in 0..<100 {
+            if try controls.windowIdentity().document == "https://example.com/fr/story?q=x%20y#section" {
+                let loaded = "https://example.com/fr/story?q=x%20y#section"
+                try await Task.sleep(for: .milliseconds(150))
+                try await submit("change fr to au in the URL", from: loaded)
+                guard let current = asElement(controls.app.read("AXFocusedUIElement")),
+                      current.read("AXValue") as? String == original,
+                      try controls.windowIdentity().document == loaded else {
+                    throw SallyError("Edit from a loaded page did not preserve the URL.")
+                }
+                print("Verified address edit from page, edit in progress and explicit navigation")
+                try await session.checkSpokenAddress(controls, pid: pid)
+                return
+            }
+            try await Task.sleep(for: .milliseconds(30))
+        }
+        throw SallyError("Edited address did not load.")
+    }
+}
+
+// Feed final transcripts through the production speech path without opening a microphone.
+extension Session {
+    func checkSpokenAddress(_ controls: MacControls, pid: pid_t) async throws {
+        let au = "https://www.theguardian.com/au"
+        let uk = "https://www.theguardian.com/uk"
+        try controls.updateAddress(submit: true, sendKey: { try Keyboard.shortcut($0, pid: pid) }) { _ in au }
+        for _ in 0..<100 {
+            if try controls.windowIdentity().document == au { break }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        try await Task.sleep(for: .milliseconds(250))
+        listening = true
+        defer { stop() }
+        let phrases = ["change au at the end of the URL to UK",
+                       "Change are you at the end of the URL to UK",
+                       "Replace IU with UK in the address bar",
+                       "Replace a with UK in the address bar",
+                       "Replace a.u. with UK in the address bar",
+                       "replace you with UK in the address bar and presenter"]
+        for (index, phrase) in phrases.enumerated() {
+            let submit = index == phrases.count - 1
+            guard try controls.windowIdentity().document == au, VoiceWorkflow.match(phrase) == nil,
+                  case .editAddress = Commands.parseSpeech(phrase)?.first else { throw SallyError("Wrong test state") }
+            reset()
+            phase = .listening
+            handleSpeech(phrase, final: false)
+            handleSpeech(phrase, final: true)
+            for _ in 0..<150 {
+                if case .message(_, let detail, let error) = phase {
+                    if error { throw SallyError(detail) }
+                    break
+                }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            guard case .message(_, _, false) = phase else { throw SallyError("No address edit result") }
+            if submit {
+                for _ in 0..<100 {
+                    if try controls.windowIdentity().document == uk { break }
+                    try await Task.sleep(for: .milliseconds(20))
+                }
+                guard try controls.windowIdentity().document == uk else { throw SallyError("Navigation failed") }
+            } else {
+                guard try controls.windowIdentity().document == au,
+                      let bar = asElement(controls.app.read("AXFocusedUIElement")),
+                      bar.read("AXValue") as? String == uk else { throw SallyError("Wrong unsubmitted URL") }
+                // Leave the last edit in place to test a repeated command adding Enter.
+                if index < phrases.count - 2 {
+                    try controls.updateAddress(submit: false, sendKey: { try Keyboard.shortcut($0, pid: pid) }) { _ in au }
+                }
+            }
+            print("Verified", phrase)
+        }
     }
 }

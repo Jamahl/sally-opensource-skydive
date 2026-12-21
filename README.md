@@ -2,7 +2,7 @@
 
 **Control your Mac by voice.** Sally is a native macOS menu bar app that listens for English commands, reads the active interface and acts on what you say. It is an independent project, unaffiliated with OpenAI.
 
-**Version 0.21.0 · macOS 26 · Swift 6.2**
+**Version 0.22.0 · macOS 26 · Swift 6.2**
 
 The source is public. No open-source license has been granted.
 
@@ -30,6 +30,7 @@ The build script signs the local app ad hoc by default. Replacing that build can
 | --- | --- |
 | “Open Chrome, open a new tab” | Runs two direct commands in sequence. |
 | “Search for the best decision models” | Uses the browser's search bar. |
+| “Highlight the second paragraph” | Selects body text and can bring the paragraph into view. |
 | “Highlight the second sentence in the third paragraph” | Selects a text range in a supported article or editor. |
 | “Get rid of that banner” | Looks for a dismissal control on a visible overlay. |
 | “Click the link under my cursor” | Checks what is under the pointer. |
@@ -42,6 +43,12 @@ See the [command guide](outputs/Sally-Commands.md) for dictation, shortcuts, cus
 - **Speech** uses Apple's on-device DictationTranscriber. Partial speech prepares relevant context. Only finalized speech can trigger an action.
 - **Direct commands** use native macOS controls, Accessibility and keyboard or pointer events. These work without a model server.
 - **Optional reasoning** uses Ollama at `http://127.0.0.1:11437` with a local `muse-glimmer-1.5:latest` model. The optional browser classifier checks for specific builds of `sally-router:v2.1` or `sally-router:v1`. Model weights are excluded. See the [training notes](Training/README.md) for synthetic datasets, evaluation and the model checks.
+
+## Learn Mode
+
+Open **Learn Mode** in Setup or from the menu bar. Explain your goal, perform the task yourself, then stop and review the timeline. Voice control is suspended while recording or paused. Screenshots and microphone clips are optional. Pause before sensitive activity. Remove private examples and attachments before saving. Unsaved recordings are lost on quit.
+
+Reviewed examples are stored under `~/Library/Application Support/Sally/Lessons`. Use **Saved lessons** to find or delete them. A saved lesson provides training examples for later analysis. **Create workflow** separately saves a reviewed phrase and direct commands for immediate use through Sally’s normal approval rules.
 
 ## Privacy and control
 

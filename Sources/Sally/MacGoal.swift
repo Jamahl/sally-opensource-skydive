@@ -10,12 +10,12 @@ import SallyCore
     private var window: ObservedWindow
     private let notes = UserDefaults.standard.string(forKey: VoiceWorkflow.contextKey) ?? ""
 
-    init(_ goal: String, in target: Target, model: LocalModel, grid: MouseGrid) async throws {
+    init(_ goal: String, in target: Target, model: LocalModel, grid: MouseGrid, previous: ClickAnchor?) async throws {
         self.goal = goal
         self.target = target
         self.model = model
         self.grid = grid
-        window = try await target.observe(goal, prefetch: target.cached)
+        window = try await target.observe(goal, prefetch: target.cached, previous: previous)
     }
 
     func run(visual: Bool, progress: (String, String) -> Void,
@@ -128,8 +128,8 @@ import SallyCore
 }
 
 private extension Target {
-    func observe(_ goal: String, prefetch: ControlSnapshot? = nil) async throws -> ObservedWindow {
-        try ObservedWindow(controls: MacControls(pid: pid, expected: identity, cached: prefetch), app: name, goal: goal)
+    func observe(_ goal: String, prefetch: ControlSnapshot? = nil, previous: ClickAnchor? = nil) async throws -> ObservedWindow {
+        try ObservedWindow(controls: MacControls(pid: pid, expected: identity, cached: prefetch), app: name, goal: goal, previous: previous)
     }
 
     func perform(_ move: GoalMove, in state: ObservedWindow, index: Int) async throws -> String? {

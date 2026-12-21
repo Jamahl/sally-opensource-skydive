@@ -4,6 +4,9 @@ extension Commands {
     // Reuse compiled patterns between utterances, including in the planner.
     private enum Phrase {
         static let prefix = #/(?i)^(?:(?:can|could|would) you )?(?:please )?/#
+        // Strip only lead-ins preceding a command verb. Never rewrite its payload.
+        static let leadIn = #/(?i)^(?:(?:hey|okay|ok),? +)?(?:(?:can|could|would) you (?:mind )?)?(?:please )?(?:just |go ahead and )?(?=click|tap|press|open|close|scroll|go |pause|play|resume|switch|refresh|turn|set |search|highlight|select|type|write|enter|dictate|fill|put |copy|paste|don['’]t|do not|not )/#
+        static let revisedRank = #/(?i)(.+?)[,.]? (?:actually,? (?:make that |i mean )?|i mean |no,? make that )(?:the )?([a-z]+|[0-9]+(?:st|nd|rd|th)?)(?: one)?[.!?]?/#
         static let browserBoundary = #/(?i)^((?:open|launch|switch to) (?:(?:google )?chrome|safari|edge|brave)|(?:open )?(?:a )?new tab) +(?=(?:go to|navigate to|visit|click|scroll|open|search for) )/#
         static let browserSequence = #/(?i)(?:open|launch|switch to) ((?:google )?chrome|safari|edge)(?:[,.;]? (?:and )?(?:then )?)(?:open |create |make )?(?:a )?new (tab|window)[.!?]?/#
         static let browserAction = #/(?i)(?:(?:open(?: up)?|create|make|start|give me) )?(?:a |another |one more )?(?:new )?(?:browser )?(tab|window)(?: (?:in|on) ((?:google )?chrome|safari|edge))?(?: please)?[.!?]?/#
@@ -14,20 +17,21 @@ extension Commands {
         static let playback = #/(?i)(?:hit |press )?(play|resume|unpause|pause)(?: (?:the |this |that |my )?(?:video|movie|show|episode|stream|playback|music|audio|player|podcast|it|this|that))?(?: please)?[.!?]?/#
         static let history = #/(?:(?:go|navigate|move|take me|head) )?(back|forward)(?: (?:one|a) (?:page|screen|step|level))?(?: (?:in|on) (?:the |this )?(?:app|window|browser))?/#
         static let genericValue = #/(?i)(?:type|put|enter|write|insert) +(.+?) +(?:in|into|inside) +(?:(?:the|this|that|my|current|focused) +)?(?:input(?: +(?:box|field))?|text ?(?:box|field|area)|box|field)(?: +please)?[.!?]?/#
-        static let fieldFirst = #/(?i)(?:type|put|enter|write|insert|fill(?: in)?) +(?=(?:this|the|that|my|current|focused|in|into|inside|input|text ?(?:box|field|area)|search|user ?name|e-?mail|first name|last name|city|notes|phone)\b)(?:(?:this|the following|this text) +)?(?:(?:in|into|inside) +)?(?:(?:the|this|that|my|current|focused) +)?(?:(search|user ?name|e-?mail|first name|last name|city|notes|phone) +)?(?:input(?: +(?:box|field))?|text ?(?:box|field|area)|box|field|bar)(?:[,:]? +(?:with +)?(.+)|[.!?:]?)?/#
+        static let fieldFirst = #/(?i)(?:type|put|enter|write|insert|fill(?: in)?) +(?=(?:this|the|that|my|current|focused|in|into|inside|input|text ?(?:box|field|area)|search|user ?name|e-?mail|first name|last name|city|notes|phone)\b)(?:(?:this|the following|this text) +)?(?:(?:in|into|inside) +)?(?:(?:the|this|that|my|current|focused) +)?(?:(search|user ?name|e-?mail|first name|last name|city|notes|phone|message) +)?(?:input(?: +(?:box|field))?|text ?(?:box|field|area)|box|field|bar)(?:[,:]? +(?:with +)?(.+)|[.!?:]?)?/#
         static let destination = #/(?i)(?:type|put|enter|write) (.+?) (?:in|into) (?:the |my )?(search|user ?name|e-?mail|first name|last name|city|notes|phone)(?: (?:box|bar|field|input))?[.!?]?/#
         static let inputFocus = #/(?i)(?:click(?: on| in)?|focus(?: on)?|go to) (?:the |my )?(search|user ?name|e-?mail) (?:box|bar|field|input)[.!?]?/#
         static let search = #/(?i)search(?: the web| online)? for +(.+)/#
-        static let siteSearch = #/(?i)search this (?:page|site|website) for +(.+)/#
+        static let siteSearch = #/(?i)search this (?:site|website) for +(.+)/#
         // Keep terms like “copy and paste” and “if then else” together.
         static let searchChain = #/(?i)[,.]? +(?:(?:and +)?then,? +(?=(?:please +)?(?:click|tap|open|launch|visit|go|scroll|search|switch|close|select|copy|highlight|play|pause)\b)|and +(?=(?:click|tap) (?:on )?(?:the )?(?:first|second|third|last|\d+)\b))/#
         static let searchReturn = #/(?i)[,.]? +(?:and (?:then )?|then )(?:press|hit) (?:enter|return)[.!?]?$/#
-        static let dictation = #/(?i)(?:type|dictate) +(.+)/#
+        static let dictation = #/(?i)(?:type(?: +in)?|dictate) +(.+)/#
+        static let enterText = #/(?i)enter +(.+)/#
         static let chain = #/(?i)(?:[,.]? +(?:and +)?then(?:,? +|$)|(?:[,.] +(?:and +)?| +and +)(?=(?:please +)?(?:open|launch|switch to|visit|navigate to|go to|new tab|next tab|previous tab|close (?:this |the )?(?:current )?tab|scroll|click|tap|press|type|dictate|fill|focus|enter|set|turn|mute|unmute|volume|search for|refresh|go back|next field|previous field|play|pause|resume|cut|copy|paste|highlight|select|undo|redo|bold|italicize|underline)\b))/#
         static let selection = #/(?i)(?:high ?light|select)(?: +(.+?))?(?: +please)?/#
         static let overlay = #/(?:close|dismiss|hide|remove|clear|get rid of|make) (?:the |this |that )?((?:(?:top|bottom) )?(?:(?:cookies?(?: consent)?|consent|privacy|donation|fundraising|support|subscription|newsletter|sign[ -]?up|ad|advertising|promo(?:tional)?|website|web ?page) )?(?:banner|pop[ -]?up|overlay|modal|prompt|notice|dialog(?: box)?)(?: (?:on|at|from) (?:the |this )?(?:top|bottom|page|screen)(?: of (?:the |this )?(?:page|screen))?)?)(?: go away| out of the way)?(?: please)?/#
         static let addressSelection = #/(?:select|highlight|focus(?: on)?) (?:the |this |current )?(?:address bar|web address|url bar|browser address bar)(?: for me)?(?: please)?/#
-        static let negativeCommand = #/(?i)^(?:(?:can|could|would) you )?(?:please )?(?:don['’]t|do not|no need to) (?:open|search|close|scroll|switch|reload|refresh|click|move|go|press|tap|delete|send|submit|copy|cut|paste|select|highlight|visit|navigate)\b/#
+        static let negativeCommand = #/(?i)^(?:(?:can|could|would) you )?(?:please )?(?:don['’]t|do not|not|no need to) (?:open|search|close|scroll|switch|reload|refresh|click|move|go|press|tap|delete|send|submit|copy|cut|paste|select|highlight|visit|navigate)\b/#
         static let retractable = #/(?i)^(?:(?:can|could|would) (?:you|i|we) )?(?:please )?(?:open|search|close|create|get|scroll|switch|move|refresh|reload|go|click|press|tap|delete|send|submit|copy|cut|paste|select|highlight|visit|navigate|give|i need|i want)\b/#
         static let retraction = #/(?i)\b(?:actually[,.]? (?:don['’]t|do not|cancel that|stop)|no[,]? wait|never ?mind|cancel that)[.!?]*$/#
         static let literal = #/(?i)\b(?:type|dictate|write|enter|fill|say|called|labelled|labeled)\b/#
@@ -55,7 +59,7 @@ extension Commands {
         static let windowSide = #/(?i)(?:focus(?: on)?|switch to|activate|go to) (?:the )?window (?:on (?:the )?(left|right)|under (?:the |my )?(cursor|mouse|pointer))(?: please)?/#
         static let inWindow = #/(?i)(.+?) (?:in|inside|on) (?:the )?(.+?) window/#
         static let onSide = #/(?i)(.+?) (?:in|inside|on) (?:the )?window (?:on (?:the )?(left|right)|under (?:the |my )?(cursor|mouse|pointer))/#
-        static let relativeReply = #/(?i)(?:no,? )?(?:i (?:meant|mean) )?(?:the )?(one (?:directly |right )?(?:above|below|underneath|under|over|(?:to the )?(?:left|right) of) (?:that|it|this|that one|the last one))(?: please)?/#
+        static let relativeReply = #/(?i)(?:no,? )?(?:i (?:meant|mean) )?(?:the )?(one (?:directly |right |just |immediately )?(?:above|below|underneath|under|over|(?:to the )?(?:left|right) of) (?:that|it|this|that one|the last one|the previous one|the one (?:i|you) (?:clicked|selected)|(?:my |the )?(?:mouse|pointer|cursor)))(?: please)?/#
         static let press = #/(?i)(?:press|hit) (.+)/#
         static let email = #/(?i)\be[- ]?mail\b/#
         static let at = #/(?i) at /#
@@ -72,7 +76,12 @@ extension Commands {
     }
 
     // Speech repairs apply only to command slots, never to typed input or free dictation.
-    public static func parseSpeech(_ text: String) -> [Action]? {
+    public static func parseSpeech(_ raw: String) -> [Action]? {
+        guard raw.utf8.count <= 4096 else { return nil }
+        let text: String
+        if let prefix = raw.prefixMatch(of: Phrase.leadIn), !prefix.range.isEmpty {
+            text = String(raw[prefix.range.upperBound...])
+        } else { text = raw }
         // A spoken retraction belongs to the entire request. Never inspect the
         // payload of a typing, dictation or field command for these words.
         if text.utf8.count <= 4096,
@@ -85,6 +94,11 @@ extension Commands {
         if text.utf8.count <= 200,
            text.wholeMatch(of: #/(?i)(?:(?:can|could|would) you )?(?:please )?(?:open (?:touch me|tetch meme)|(?:go to|visit|navigate to|open) take meme(?:\.com| dot com))(?: please)?[.?!]?/#) != nil {
             return navigation("open Techmeme").map { [$0] }
+        }
+        if let revision = text.wholeMatch(of: Phrase.revisedRank),
+           let original = revision.1.wholeMatch(of: Phrase.ordinal),
+           linkPosition(original.2) != nil, let rank = linkPosition(revision.2) {
+            return [.webLink(rank, order: linkOrder(original.1 ?? original.3))]
         }
         if let direct = parse(text, spoken: true) { return direct }
         guard text.utf8.count <= 4096,
@@ -111,6 +125,8 @@ extension Commands {
         guard text.utf8.count <= 4096, text.rangeOfCharacter(from: .controlCharacters) == nil else { return nil }
         let phrase = text.trimmingCharacters(in: .whitespaces)
             .replacing(Phrase.prefix, with: "").replacing(Phrase.writingPrefix, with: "")
+        if let edit = AddressEdit(phrase, spoken: spoken) { return [.editAddress(edit)] }
+        if let tab = existingChromeTab(phrase) { return [tab] }
         if let exact = common[phrase.replacing(Phrase.sentenceEnd, with: "").lowercased()] { return [exact] }
         var remaining = phrase
         if phrase.wholeMatch(of: Phrase.startDictation) != nil { return [.input(field: nil, value: nil)] }
@@ -126,7 +142,11 @@ extension Commands {
         var actions = [Action]()
         while actions.count < 12 {
             let line = remaining.replacing(Phrase.prefix, with: "")
+                .replacing(#/(?i)^in finder, +/#, with: "in Finder ")
                 .replacing(Phrase.browserBoundary, with: { String($0.1) + " then " })
+            if spoken, let literal = line.wholeMatch(of: #/(?i)type (?:the words|the phrase|the text)[:,]? (.+)/#) {
+                return actions + [.type(String(literal.1))]
+            }
             // With the destination first, the remaining prose is literal even across "then".
             if let match = line.wholeMatch(of: Phrase.boxFirst) {
                 return actions + [.input(field: nil, value: String(match.1))]
@@ -145,7 +165,15 @@ extension Commands {
             let separator = line.firstMatch(of: searching ? Phrase.searchChain : Phrase.chain)
             let head = String(line[..<(separator?.range.lowerBound ?? line.endIndex)])
             let action: Action
-            if let match = head.wholeMatch(of: Phrase.search) {
+            let cleaned = head.replacing(Phrase.sentenceEnd, with: "")
+            if requiresObjectLookup(cleaned) { return nil }
+            if let edit = TextReplacement(cleaned) {
+                action = .replaceText(edit)
+            } else if let special = specialTarget(cleaned) {
+                action = special
+            } else if let effect = linkEffect(cleaned.lowercased()) {
+                action = effect
+            } else if let match = head.wholeMatch(of: Phrase.search) {
                 let query = String(match.1).replacing(Phrase.searchReturn, with: "")
                 let terms = (spoken ? query.replacing(Phrase.sentenceEnd, with: "") : query)
                     .trimmingCharacters(in: .whitespaces)
@@ -186,9 +214,12 @@ extension Commands {
                     if let window = pair.window { actions.append(.focusWindow(window)) }
                     action = .click(pair.control)
                 } else { action = parsed }
+            } else if let literal = line.wholeMatch(of: Phrase.enterText) {
+                // Named fields, saved details and Return take precedence.
+                return actions + [.type(String(literal.1))]
             } else { return nil }
             switch action {
-            case .stop, .confirm, .cancel, .help, .cursorInfo, .describeDisplay, .readNotification, .input(_, nil):
+            case .stop, .confirm, .cancel, .cancelPrompt, .help, .cursorInfo, .describeDisplay, .readNotification, .input(_, nil):
                 return actions.isEmpty && separator == nil ? [action] : nil
             default:
                 actions.append(action)
@@ -204,6 +235,7 @@ extension Commands {
         "help": .help, "show commands": .help, "show grid": .grid("show"), "hide grid": .grid("hide"),
         "next field": .shortcut("tab"), "previous field": .shortcut("shift tab"),
         "switch to the next tab": .shortcut("control tab"), "switch to the previous tab": .shortcut("control shift tab"),
+        "go back to the previous tab": .shortcut("control shift tab"),
         "go to the next tab": .shortcut("control tab"), "go to the previous tab": .shortcut("control shift tab"),
         "go to the address bar": .shortcut("command l"), "focus address bar": .shortcut("command l"),
         "reload page": .shortcut("command r"), "refresh the page": .shortcut("command r"),
@@ -330,19 +362,15 @@ extension Commands {
             return .menu(String(match.2), String(match.1))
         }
         if let match = line.wholeMatch(of: Phrase.namedButton) { return .click(String(match.1)) }
-        if let match = line.wholeMatch(of: Phrase.ordinal),
-           let position = linkPosition(match.2) {
-            return .webLink(position, order: linkOrder(match.1 ?? match.3))
+        if let match = lower.wholeMatch(of: #/(?:click(?: on)?|tap(?: on)?|open|select) (?:the |that |a )?(?:(link|button) (?:in|inside|within|at) )?(?:the )?grid (?:cell |square )?(?:number |#)?([a-z0-9 -]+?)(?: please)?/#) {
+            guard let number = cell(match.2) else { return nil }
+            return .grid("\(match.1 ?? "click") \(number)")
         }
-        if let match = line.wholeMatch(of: Phrase.numbered),
-           let position = linkPosition(match.2) {
-            return .webLink(position, order: linkOrder(match.1))
+        if let match = line.wholeMatch(of: #/(?i)(?:click(?: on)?|tap(?: on)?|open|select) (?:the |that |this |a )?((?:tweet|post|article|story|headline) (?:by|from|written by) .+?)(?: please)?/#) {
+            return .click(String(match.1))
         }
-        if let scope = lower.wholeMatch(of: Phrase.section),
-           let ordinal = scope.1.wholeMatch(of: Phrase.ordinal)?.2 ?? scope.1.wholeMatch(of: Phrase.numbered)?.2,
-           let position = linkPosition(ordinal) {
-            return .sectionLink(position, String(scope.2))
-        }
+        if let link = rankedLink(lower) { return link }
+        if lower.contains(#/ in (?:a |the )?(?:new|background|another) (?:tab|window)(?: please)?$/#) { return nil }
         if lower.wholeMatch(of: Phrase.addressSelection) != nil { return .shortcut("command l") }
         if let match = line.wholeMatch(of: Phrase.selection) {
             let target = String(match.1 ?? "this word")
@@ -463,6 +491,47 @@ extension Commands {
         return nil
     }
 
+    private static func rankedLink(_ lower: String) -> Action? {
+        if let match = lower.wholeMatch(of: Phrase.ordinal),
+           let position = linkPosition(match.2) {
+            return .webLink(position, order: linkOrder(match.1 ?? match.3))
+        }
+        if let match = lower.wholeMatch(of: Phrase.numbered),
+           let position = linkPosition(match.2) {
+            return .webLink(position, order: linkOrder(match.1))
+        }
+        // An opening mode is not a section name. Defer the whole request.
+        if lower.contains(#/ in (?:a |the )?(?:new|background|another) (?:tab|window)(?: please)?$/#) { return nil }
+        if let scope = lower.wholeMatch(of: Phrase.section),
+           let ordinal = scope.1.wholeMatch(of: Phrase.ordinal)?.2 ?? scope.1.wholeMatch(of: Phrase.numbered)?.2,
+           let position = linkPosition(ordinal) {
+            return .sectionLink(position, String(scope.2))
+        }
+        return nil
+    }
+
+    private static func linkEffect(_ text: String) -> Action? {
+        let effect: LinkEffect
+        let request: String
+        if let m = text.wholeMatch(of: #/((?:open|click(?: on)?|follow) .+?) in (?:a |the )?(?:new )?(background|new|another) tab(?: please)?/#) {
+            effect = m.2 == "background" ? .background : .newTab
+            request = String(m.1)
+        } else if let m = text.wholeMatch(of: #/(right[ -]?click(?: on)?|hover over|command[ -]?click(?: on)?|copy(?: the (?:address|url) (?:of|for))?) (.+?)(?:['’]s)?(?: address| url)?(?: please)?/#) {
+            if m.1.hasPrefix("copy") {
+                guard m.1 != "copy" || text.contains(" address") || text.contains(" url") || m.2.contains(#/\blink\b/#) else { return nil }
+                effect = .copy
+            } else if m.1.hasPrefix("right") { effect = .context }
+            else if m.1.hasPrefix("hover") { effect = .hover }
+            else { effect = .background }
+            request = "click " + m.2
+        } else { return nil }
+        switch rankedLink(request) {
+        case .webLink(let index, let order): return .linkEffect(effect, index, order, nil)
+        case .sectionLink(let index, let section): return .linkEffect(effect, index, .main, section)
+        default: return nil
+        }
+    }
+
     private static func linkOrder(_ qualifier: Substring?) -> LinkOrder {
         qualifier.flatMap { LinkOrder(rawValue: $0.lowercased()) } ?? .main
     }
@@ -479,12 +548,12 @@ extension Commands {
         return cell(Substring(word.lowercased()))
     }
 
-    private static let spokenNumbers: [String: Int] = {
+    static let spokenNumbers: [String: Int] = {
         let formatter = NumberFormatter()
         formatter.locale = Locale(identifier: "en_US")
         formatter.numberStyle = .spellOut
         var numbers = [String: Int]()
-        for index in 1...36 {
+        for index in 0...100 {
             if let name = formatter.string(from: index as NSNumber) {
                 numbers[name.replacingOccurrences(of: "-", with: " ")] = index
             }
@@ -494,7 +563,8 @@ extension Commands {
 
     private static func cell(_ input: Substring) -> Int? {
         if let value = Int(input) { return (1...36).contains(value) ? value : nil }
-        return spokenNumbers[input.replacingOccurrences(of: "-", with: " ")]
+        guard let n = spokenNumbers[input.replacingOccurrences(of: "-", with: " ")], (1...36).contains(n) else { return nil }
+        return n
     }
 
     private static func fill(_ field: Substring, _ value: Substring) -> Action {

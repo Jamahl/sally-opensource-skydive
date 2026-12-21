@@ -53,13 +53,14 @@ import Accelerate
             try await Task.sleep(for: .milliseconds(100))
             print("Included test browser activation")
         }
-        let tests = [(heard,"Sidebar · Show more"),
+        var tests = [(heard,"Sidebar · Show more"),
                      ("click Show more in the main content","Main content · Show more"),
                      ("click Preview next to Invoice","Invoice · Preview"),
                      ("click Open dialog","Opened the practice dialog"),
                      ("cancel that pop-up","Dialog · Cancel"),
                      ("click Show more", "Sidebar · Show more"),
                      ("click Preview", "Invoice · Preview")]
+        if ProcessInfo.processInfo.environment["SALLY_DIALOG_BENCH"] == "1" { tests = Array(tests[3...4]) }
         let replies = ["click Show more": "the one in the sidebar", "click Preview": "the one next to Invoice"]
         let passes = Int(CommandLine.arguments.dropFirst(3).first ?? "1") ?? 1
         guard (1...10).contains(passes) else { exit(2) }
@@ -84,7 +85,27 @@ import Accelerate
         var count = 0
         for (phrase, expected) in Array(repeating: tests, count: passes).joined() {
             let initial = try check()
-            let scoped = MacControls(pid:pid, expected:initial)
+            // Alternate cold and precomputed clicks on the same local button.
+            let preview = SpeechPreview()
+            let target = Target(chrome)
+            let prepared = phrase == "click Open dialog" && (count / tests.count).isMultiple(of: 2)
+            if prepared {
+                let preparation = ContinuousClock.now
+                preview.prime(target)
+                preview.update("click Preview", target: target, model: session.model)
+                try await Task.sleep(for: .milliseconds(100))
+                preview.update(phrase, target: target, model: session.model)
+                for _ in 0..<80 {
+                    if preview.snapshot(for: target)?.complete == true, preview.actions(for: phrase) != nil { break }
+                    try await Task.sleep(for: .milliseconds(10))
+                }
+                guard preview.actions(for: "click Preview") == nil, preview.actions(for: phrase) == [.click("Open dialog")],
+                      preview.snapshot(for: target)?.window == initial, try check() == initial else { exit(4) }
+                print("Prepared corrected partial without dispatch", ContinuousClock.now - preparation)
+            }
+            let scoped = MacControls(pid:pid, expected:initial, cached:preview.snapshot(for: target))
+            preview.clear()
+            guard preview.snapshot(for: target) == nil else { exit(4) }
             guard let actions = Commands.parseSpeech(phrase), actions.count == 1, case .click(let name) = actions[0] else {exit(3)}
             let start = ContinuousClock.now
             if let answer = replies[phrase] {
@@ -101,7 +122,7 @@ import Accelerate
                 if title.contains(expected) && title.contains("\(count + 1) total") {
                     if count == 0 { print("Last audible block to verified response", ContinuousClock.now - lastSound) }
                     count += 1
-                    print(phrase, "sent",sent-start,"verified", ContinuousClock.now-start)
+                    print(prepared ? "prepared" : "cold", phrase, "sent",sent-start,"verified", ContinuousClock.now-start)
                     break
                 }
                 try await Task.sleep(for:.milliseconds(10))

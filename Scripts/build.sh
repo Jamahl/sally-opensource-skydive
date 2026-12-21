@@ -1,10 +1,16 @@
 #!/bin/zsh
 set -euo pipefail
 cd "${0:A:h:h}"
+# Pin the local identity outside source control. Never silently revert to ad-hoc signing.
+if [[ -z "${SALLY_SIGN_ID:-}" && -f work/signing-identity ]]; then
+    SALLY_SIGN_ID=$(<work/signing-identity)
+    [[ -n "$SALLY_SIGN_ID" ]] || { echo "Empty signing identity" >&2; exit 1; }
+fi
 swift build -c release
 # File Provider attaches Finder metadata to app bundles in Documents.
 # Sign in a local staging directory, then copy just the signed contents.
 stage=$(mktemp -d -t sally-build)
+trap 'rm -rf -- "$stage"' EXIT
 app="$stage/Sally.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" work/Sally.iconset
 swift Scripts/Icon.swift
@@ -12,13 +18,22 @@ iconutil -c icns work/Sally.iconset -o "$app/Contents/Resources/Sally.icns"
 cp Resources/Info.plist "$app/Contents/"
 cp Resources/Practice.html Resources/Approvals.md "$app/Contents/Resources/"
 cp "$(swift build -c release --show-bin-path)/Sally" "$app/Contents/MacOS/Sally"
+if [[ "${SALLY_GEMMA:-0}" == 1 ]]; then
+    zsh Scripts/SpeechBench/package-gemma.sh "$app"
+fi
 codesign --force --sign "${SALLY_SIGN_ID:--}" --identifier local.sally.voice "$app"
 codesign --verify --strict "$app"
 # Package a candidate without disturbing the running app's macOS approvals.
 if [[ "${1:-}" == --archive-only ]]; then
     version=$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")
     mkdir -p outputs
-    ditto -c -k --keepParent --noextattr "$app" "outputs/Sally-$version.zip"
+    if [[ "${SALLY_GEMMA:-0}" == 1 ]]; then
+        version="$version-Gemma"
+        (cd "$stage" && zip -0 -X -y -q -r Sally.zip Sally.app)
+        mv "$stage/Sally.zip" "outputs/Sally-$version.zip"
+    else
+        ditto -c -k --keepParent --noextattr "$app" "outputs/Sally-$version.zip"
+    fi
     unzip -tq "outputs/Sally-$version.zip"
     exit 0
 fi

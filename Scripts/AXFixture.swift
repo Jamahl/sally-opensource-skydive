@@ -43,7 +43,7 @@ func IsSecureEventInputEnabled() -> Bool { secure }
 func AXUIElementCopyAttributeValue(_ e: AXUIElement, _ name: CFString, _ out: UnsafeMutablePointer<CFTypeRef?>) -> AXError {
     guard let entry = attrs[e]?[name as String] else { return .noValue }
     if name as String == "AXValue" && e != lbl {
-        assert(["AXStaticText","AXListMarker","AXHeading"].contains(attrs[e]?["AXRole"] as? String ?? "") ||
+        assert(["AXStaticText","AXListMarker","AXHeading","AXCheckBox"].contains(attrs[e]?["AXRole"] as? String ?? "") ||
                e == email || e == siteSearch || e == address || e == userField || attrs[e]?["AXSubrole"] as? String == "AXSwitch")
         if e == changingRank { attrs[e]!["AXValue"] = "99." }
     }
@@ -437,6 +437,12 @@ pressed = []
 let didChange = try controller.setBluetooth(false)
 let noChange = try controller.setBluetooth(false)
 assert(didChange && noChange && pressed == [btSwitch])
+try controller.click("Bluetooth")
+assert(pressed == [btSwitch, btSwitch])
+let stuck = add(["AXRole":"AXCheckBox", "AXTitle":"Stuck", "AXValue":0])
+attrs[window]!["AXChildren"] = [stuck]
+shouldFail { try controller.click("Stuck") }
+assert(pressed.filter { $0 == stuck }.count == 1)
 attrs[window]!["AXChildren"] = originalChildren
 print("Passed main link, navigation, ambiguous label and Bluetooth checks")
 
@@ -446,6 +452,73 @@ func AXUIElementCopyElementAtPosition(_ app: AXUIElement, _ x: Float, _ y: Float
                                      _ out: UnsafeMutablePointer<AXUIElement?>) -> AXError {
     out.pointee = hitElement
     return hitElement == nil ? .noValue : .success
+}
+do {
+    let original = attrs
+    defer { attrs = original; hitElement = nil; pressed = [] }
+    let header = pageNode("AXGroup", 60, "", "https://theguardian.com/")
+    attrs[header]!["AXSubrole"] = "AXLandmarkBanner"
+    let logo = pageNode("AXLink", 60, "The Guardian - Back to home The Guardian", "https://www.theguardian.com/")
+    let mention = pageNode("AXLink", 140, "Guardian", "https://www.theguardian.com/story")
+    attrs[window]!["AXChildren"] = [page]
+    attrs[page]!["AXChildren"] = [header, mention]
+    attrs[header]!["AXChildren"] = [logo]
+    hitElement = logo
+    pressed = []
+    var snapshot = try controller.snapshot()
+    snapshot.prefetched = true
+    try MacControls(pid: 99999999, cached: snapshot).click("Guardian logo")
+    assert(pressed == [logo])
+    hitElement = mention
+    shouldFail { try controller.click("Guardian logo") }
+    let captions = [(text: "The Guardian", frame: CGRect(x: 50,y: 142,width: 90,height: 22))]
+    let wrong = try controller.visibleControls(at: captions, named: "Guardian logo")
+    assert(wrong.isEmpty && pressed.count == 1)
+    hitElement = logo
+    attrs[logo]!["AXTitle"] = "Home"
+    attrs[logo]!["AXURL"] = URL(string: "https://www.example.com/")!
+    try controller.click("Example logo")
+    assert(pressed == [logo, logo])
+    shouldFail { try controller.click("Guardian logo") }
+    attrs[logo]!["AXTitle"] = "Blue River – Homepage"
+    try controller.click("Blue River wordmark")
+    assert(pressed.count == 3)
+    print("Passed live header, logo, decoy text and covered target checks")
+}
+do {
+    let original = attrs
+    defer { attrs = original; hitElement = nil; pressed = [] }
+    attrs[window]!["AXChildren"] = [page]
+    let byline = pageNode("AXStaticText", 90, "Satya Nadella / ", "https://example.org/")
+    let item = pageNode("AXGroup", 90, "", "https://example.org/", classes: ["item"])
+    attrs[item]!["AXChildren"] = [byline, one]
+    attrs[page]!["AXChildren"] = [nav, item, two]
+    hitElement = one
+    pressed = []
+    try controller.click("article by Satya")
+    assert(pressed == [one])
+    shouldFail { try controller.click("article by Sat") }
+    let cell = CGRect(x: 420, y: 115, width: 180, height: 90)
+    try controller.clickInside(cell, role: "link") { _ in }
+    assert(pressed == [one, one])
+    shouldFail { try controller.clickInside(.infinite, role: "link") { _ in } }
+    hitElement = nav
+    shouldFail { try controller.clickInside(cell, role: "link") { _ in } }
+    assert(pressed.count == 2)
+    attrs[page]!["AXURL"] = URL(string: "https://x.com/home")!
+    let profile = pageNode("AXLink", 85, "Marc Andreessen", "https://x.com/pmarca")
+    let post = pageNode("AXLink", 85, "1h", "https://x.com/pmarca/status/123")
+    let other = pageNode("AXLink", 85, "2h", "https://x.com/other/status/567")
+    attrs[item]!["AXSubrole"] = "AXDocumentArticle"
+    attrs[item]!["AXChildren"] = [profile, other, post]
+    attrs[page]!["AXChildren"] = [item]
+    hitElement = post
+    try controller.click("tweet by Marc")
+    assert(pressed.last == post)
+    attrs[other]!["AXURL"] = URL(string: "https://x.com/pmarca/status/567")!
+    shouldFail { try controller.click("tweet by Marc") }
+    assert(pressed.count == 3)
+    print("Passed author, grid, covered target and ambiguity checks")
 }
 let noise = (0..<2400).map { _ in add(["AXRole":"AXStaticText"]) }
 let below = pageNode("AXGroup", 900, "Below viewport", "https://news.example/")
@@ -526,7 +599,13 @@ attrs[page]!["AXChildren"] = [siteSearch, userField]
 attrs[app]!["AXFocusedUIElement"] = siteSearch
 let selectedInput = try controller.prepareInput(named: nil, point: nil)
 try controller.verifyInput(selectedInput)
+attrs[app]!["AXFocusedUIElement"] = address
+hitElement = userField
+let focusedBar = try controller.prepareInput(named: nil, point: CGPoint(x: 60, y: 98))
+try controller.verifyInput(focusedBar)
+assert(asElement(app.read("AXFocusedUIElement")) == address)
 attrs[app]!["AXFocusedUIElement"] = userField
+shouldFail { try controller.verifyInput(focusedBar) }
 shouldFail { try controller.verifyInput(selectedInput) }
 attrs[app]!["AXFocusedUIElement"] = password
 shouldFail { _ = try controller.prepareInput(named: nil, point: nil) }
@@ -646,6 +725,13 @@ func checkArticleParagraphs() throws {
                                    linkedLine(168, "Sam Lee"), linkedLine(210, "Share"), opening]
     let withoutLevel = try browser.pageParagraph(1)
     assert(withoutLevel == "Rain returns")
+    let deck = add(["AXRole":"AXHeading", "AXDOMClassList":["story-dek"]])
+    let secondStory = line(411, "The crew returned to shore.")
+    attrs[article]!["AXChildren"] = [header, line(90, "Watch the evening report.", "video-player"),
+                                   line(112, "Photograph courtesy of the club."), deck,
+                                   opening, line(375, "A photo credit.", "image-credit"), secondStory]
+    let afterCredits = try browser.pageParagraph(2)
+    assert(afterCredits == "The crew returned to shore.")
     attrs[article]!["AXChildren"] = [opening, header, bodyFirst]
     let withSubtitle = try browser.pageParagraph(1)
     assert(withSubtitle == "Rain returns")
@@ -1070,6 +1156,22 @@ func checkSpatialControls() throws {
     attrs[window]!["AXChildren"] = set
     pressed = []
     let reference = try controller.click("Start")
+    hitElement = below
+    let fresh = try controller.snapshot()
+    let spatialState = SpatialClick("button just below my mouse")!
+    let mouseIndex = try spatialState.select(in: fresh, previous: nil, pointer: { start })
+    assert(fresh.targets[mouseIndex].element == below)
+    let follow = SpatialClick("one immediately underneath the one I selected")!
+    let lastIndex = try follow.select(in: fresh, previous: reference, pointer: { nil })
+    assert(fresh.targets[lastIndex].element == below)
+    var old = fresh
+    old.prefetched = true
+    attrs[window]!["AXChildren"] = [impostor, below]
+    hitElement = impostor
+    try MacControls(pid: 99999999, cached: old).click("Start")
+    assert(pressed == [start, impostor])
+    pressed.removeLast()
+    attrs[window]!["AXChildren"] = set
     hitElement = below
     let second = try controller.click("one underneath that", after: reference)
     hitElement = adjacent

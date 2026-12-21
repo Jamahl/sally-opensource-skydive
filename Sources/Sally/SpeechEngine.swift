@@ -6,6 +6,7 @@ import Synchronization
 /// All UI callbacks run on the main actor. Only finalized speech can execute a command.
 @MainActor
 final class SpeechEngine {
+    var onAudio: ((AVAudioPCMBuffer, Double) -> Void)?
     var onPartial: (String) -> Void = { _ in }
     var onCommand: (String) -> Void = { _ in }
     var onLevel: (Double) -> Void = { _ in }
@@ -47,7 +48,7 @@ final class SpeechEngine {
         }
     }
 
-    func start(vocabulary: [String] = []) async throws {
+    func start(vocabulary: [String] = [], observeAudio: AVAudioNodeTapBlock? = nil) async throws {
         stop()
         let id = session
         guard await AVCaptureDevice.requestAccess(for: .audio) else {
@@ -60,7 +61,14 @@ final class SpeechEngine {
         let tap = try await prepare(for: input.outputFormat(forBus: 0), filtered: filtering, vocabulary: vocabulary)
         try checkSession(id)
         microphone = engine
-        input.installTap(onBus: 0, bufferSize: 1024, format: nil, block: tap)
+        if let observeAudio {
+            input.installTap(onBus: 0, bufferSize: 1024, format: nil) { buffer, time in
+                tap(buffer, time)
+                observeAudio(buffer, time)
+            }
+        } else {
+            input.installTap(onBus: 0, bufferSize: 1024, format: nil, block: tap)
+        }
         do {
             engine.prepare()
             try engine.start()
@@ -97,9 +105,9 @@ final class SpeechEngine {
     // Keep the bias list short. Hints improve spelling but never authorize a command.
     nonisolated static func hints(adding vocabulary: [String]) -> [String] {
         var hints = ["Techmeme", "Techmeme.com", "Open Techmeme", "Hacker News", "Stremio", "Leaderboards",
-            "Google Chrome", "Sally", "Ollama", "Open Ollama", "Safari", "Finder", "ChatGPT", "Codex",
+            "Google Chrome", "Sally", "Ollama", "Open Ollama", "Safari", "Finder", "Downloads folder", "ChatGPT", "Codex",
             "YouTube", "GitHub", "Reddit", "Wikipedia", "Notion", "Spotify", "Bluetooth", "Wi-Fi",
-            "newest section", "latest news", "sidebar", "address bar", "input box", "scroll down", "new tab"]
+            "newest section", "latest news", "sidebar", "address bar", "AU", "UK", "press Enter", "input box", "scroll down", "new tab"]
         var seen = Set(hints.map { $0.lowercased() })
         for phrase in vocabulary {
             let term = phrase.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -174,10 +182,11 @@ final class SpeechEngine {
                 self?.fail(error.localizedDescription, session: id)
             }
         }
-        return Self.makeTap(pause: pause, converter: converter, filtered: filtered, continuation: continuation) { [weak self] level, endpoint in
+        return Self.makeTap(pause: pause, converter: converter, filtered: filtered, continuation: continuation) { [weak self] level, endpoint, audio in
             Task { @MainActor in
                 guard self?.session == id else { return }
                 self?.onLevel(level)
+                self?.onAudio?(audio, level)
                 // A queued callback may arrive after the speaker has resumed.
                 guard endpoint, pause.consume() else { return }
                 do { try await analyzer.finalize(through: nil) }
@@ -203,7 +212,7 @@ final class SpeechEngine {
         converter: AVAudioConverter,
         filtered: Bool,
         continuation: AsyncThrowingStream<AnalyzerInput, Error>.Continuation,
-        update: @escaping @Sendable (Double, Bool) -> Void
+        update: @escaping @Sendable (Double, Bool, AVAudioPCMBuffer) -> Void
     ) -> AVAudioNodeTapBlock {
         let format = converter.outputFormat
         let ratio = format.sampleRate / converter.inputFormat.sampleRate
@@ -242,7 +251,7 @@ final class SpeechEngine {
             }
             if audio.frameLength > 0 { continuation.yield(AnalyzerInput(buffer: audio)) }
             let endpoint = pause.observe(db: db, duration: frames / buffer.format.sampleRate)
-            update(min(1, max(0, (db + 58) / 46)), endpoint)
+            update(min(1, max(0, (db + 58) / 46)), endpoint, audio)
         }
     }
 }

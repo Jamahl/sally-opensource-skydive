@@ -35,6 +35,7 @@ struct SetupView: View {
     let keysReady: Bool
     let voice: () -> Void
     let type: () -> Void
+    let learn: () -> Void
     let practice: () -> Void
 
     @AppStorage("liveWindow") private var liveWindow = true
@@ -78,11 +79,12 @@ struct SetupView: View {
             .shadow(color: ink.opacity(0.035), radius: 10, y: 4)
             HStack {
                 Image(systemName: "macwindow").foregroundStyle(violet)
-                Button("Open practice form", action: practice).buttonStyle(.plain).foregroundStyle(violet)
+                Button("Practice form", action: practice).buttonStyle(.plain).foregroundStyle(violet)
+                Button("Learn Mode", systemImage: "graduationcap", action: learn).buttonStyle(.plain).foregroundStyle(violet)
                 Spacer()
                 Toggle("Live window while listening", isOn: $liveWindow)
                     .toggleStyle(.switch).controlSize(.small).disabled(!screen)
-                    .help("Keep only the latest view of the active window in memory. Stops when listening ends.")
+                    .help("Keep the latest active window and its recognized text in memory while listening.")
             }.font(.system(size: 13, weight: .medium)).padding(.vertical, 20)
             HStack(spacing: 12) {
                 Button(action: voice) { Label("Start listening", systemImage: "mic.fill").frame(maxWidth: .infinity) }
@@ -123,7 +125,7 @@ struct SetupView: View {
                 openPrivacy("Accessibility")
             }
             Divider().padding(.leading, 70)
-            row("rectangle.dashed.badge.record", "Screen Recording", "Active window · Full display when asked.", ok: screen, button: "Enable") {
+            row("rectangle.dashed.badge.record", "Screen Recording", "Window controls and optional snapshots.", ok: screen, button: "Enable") {
                 if !CGRequestScreenCaptureAccess() { openPrivacy("ScreenCapture") }
                 screen = CGPreflightScreenCaptureAccess()
             }
@@ -242,8 +244,14 @@ struct SetupView: View {
         ("Nearby controls", "“Click the button below Preview”   ·   “The one underneath that” within 15 seconds of a click"),
         ("Icons", "“Click the gear in the toolbar”   ·   “Click the magnifying glass”"),
         ("Browse", "“Visit example dot com”   ·   “Scroll down”"),
+        ("Find a tab", "“Find my X.com tab in Chrome”   ·   “Switch to the second YouTube tab”"),
         ("Tabs", "“Close this tab”   ·   “Reopen the last closed tab”"),
         ("FunctionGemma", "In a browser, try “I need a fresh browser tab” or “Would you zoom the page in a little”."),
+        ("Browser Find", "“Search this page for price”"),
+        ("Link actions", "“Copy the second link address” · “Open the first article in a background tab”"),
+        ("Folders", "“Open my Downloads folder”"),
+        ("Replace text", "“Replace the second Tuesday with Friday”"),
+        ("Edit address", "“Replace au with uk in the address bar”"),
         ("Web search", "“Search for the best decision models”"),
         ("Site search", "“Search this site for local AI”"),
         ("Long text", "Say “Start dictation”. Speak several sentences, then pause and say “done” to insert or “cancel” to discard."),
@@ -255,6 +263,7 @@ struct SetupView: View {
         ("Dictate", "“Next field”   ·   “Type a quick note for me”"),
         ("Mac controls", "“Volume up”   ·   “Set volume to 40%”   ·   “Mute”"),
         ("Settings", "“Open Wi-Fi settings”   ·   “Turn Bluetooth off”"),
+        ("Dialogs", "“Press Cancel on that notification”   ·   “Cancel” by itself stops Sally’s current command."),
         ("Notifications", "“What does that notification say?”   ·   “Close the Settings notification”"),
         ("Cursor", "“Click the link where my cursor is”   ·   “What am I pointing at?”"),
         ("Page text", "“Highlight the first paragraph”   ·   “Select the second paragraph on this page”   ·   “Copy the paragraph at the top”"),
@@ -262,12 +271,13 @@ struct SetupView: View {
         ("Which one?", "When Sally asks, reply “the one in the sidebar”, “the second one” or “next to Invoice” within 12 seconds."),
         ("Windows", "“Switch apps”   ·   “Minimize this window”   ·   “Open Spotlight”"),
         ("Web links", "“Click the second link” uses story numbers or main headlines. After scrolling, try “Click the second visible link”."),
+        ("Authors", "“Click the tweet by Marc”   ·   “Open the article by Satya”"),
         ("Controls", "“Click preview”   ·   “Focus city”"),
         ("Select", "“Highlight the last three words”   ·   “Select this sentence”   ·   “Highlight blue shoes”"),
         ("Edit", "“Select all and copy it”   ·   “Cut that”   ·   “Paste here”   ·   “Undo that”"),
         ("App menus", "“Choose Export from the File menu”"),
         ("Keyboard", "“Press command shift T”   ·   “Undo”"),
-        ("Use the grid", "“Show grid”   ·   “Zoom 14”   ·   “Click 7”"),
+        ("Use the grid", "“Show grid”   ·   “Click the link in grid 20”   ·   “Zoom 14”   ·   “Click 7”"),
         ("Mouse", "“Click where the mouse is”   ·   “Right click”   ·   “Drag 7 to 12” on the grid"),
         ("Multi-step goals", "“Put Perth as my city and show me the preview”   ·   “Open Safari and find the latest news about Perth”"),
         ("Ask Glimmer", "“Use Sam Rivera and sam at example dot org as the contact details”"),

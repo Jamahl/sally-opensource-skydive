@@ -39,8 +39,8 @@ public struct Plan: Equatable, Sendable {
             else { throw invalid }
             // The model cannot confirm itself, control the session or click arbitrary pixels.
             switch action {
-            case .focusWindow, .search, .sectionLink, .dismissNotification, .dismissOverlay, .readNotification, .describeDisplay: throw invalid
-            case .findClick, .form, .setControl, .fieldReturn, .personal, .stop, .cancel, .help, .confirm, .cursorInfo, .closeWindow, .copyParagraph, .selectParagraph, .selectText, .menu, .input, .cursorLink, .pointer, .grid: throw invalid
+            case .replaceText, .folder, .linkEffect, .findInPage, .editAddress, .chromeTab, .focusWindow, .search, .sectionLink, .dismissNotification, .dismissOverlay, .readNotification, .describeDisplay: throw invalid
+            case .findClick, .form, .setControl, .fieldReturn, .personal, .stop, .cancel, .cancelPrompt, .help, .confirm, .cursorInfo, .closeWindow, .copyParagraph, .selectParagraph, .selectText, .menu, .input, .cursorLink, .pointer, .grid: throw invalid
             default: return action
             }
         }
@@ -66,12 +66,14 @@ public enum ActionPolicy {
     }
 
     public static func rules(_ actions: [Action], planned: Bool, request: String = "") -> Set<String> {
+        if !planned, actions.count == 2, case .launch(let name) = actions[0],
+           !restrictedApp(name), case .type = actions[1] { return [] }
         if actions.allSatisfy({ action in
             switch action {
             case .search, .playback, .history:
                 return !planned || Commands.parseSpeech(request)?.contains(action) == true
             case .focusWindow(let name): return !planned && !restrictedApp(name)
-            case .sectionLink, .dismissNotification, .dismissOverlay, .readNotification, .describeDisplay: return !planned
+            case .folder, .linkEffect, .findInPage, .editAddress, .chromeTab, .sectionLink, .dismissNotification, .dismissOverlay, .readNotification, .describeDisplay: return !planned
             case .closeTab:
                 return !planned || Commands.parseSpeech(request)?.contains(.closeTab) == true
             case .visit, .browserVisit, .scroll, .settings, .webLink, .volume: return true
@@ -92,7 +94,7 @@ public enum ActionPolicy {
             rules.formUnion(individualRules(action))
             guard actions.count > 1 else { continue }
             switch action {
-            case .dismissNotification, .dismissOverlay, .findClick, .fieldReturn, .form, .setControl, .personal, .playback, .history, .visit, .browserVisit, .search, .launch, .settings, .scroll, .volume,
+            case .folder, .linkEffect, .findInPage, .dismissNotification, .dismissOverlay, .findClick, .fieldReturn, .form, .setControl, .personal, .playback, .history, .visit, .browserVisit, .search, .launch, .settings, .scroll, .volume,
                  .webLink, .sectionLink, .click, .focusWindow, .focus, .fill, .input(_, .some), .copyParagraph, .selectParagraph, .selectText, .closeTab,
                  .shortcut("tab"), .shortcut("shift tab"), .shortcut("command t"), .shortcut("command a"),
                  .shortcut("command x"), .shortcut("command c"), .shortcut("command v"),

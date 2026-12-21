@@ -184,6 +184,13 @@ struct ClickChoices: LocalizedError, @unchecked Sendable {
     private static let ordinals = ["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth"]
     private static let numeric = #/(?:number )?([1-9])(?:st|nd|rd|th)?/#
 
+    static func position(_ text: String, count: Int) -> Int? {
+        guard text.utf8.count <= 120, let match = text.lowercased().wholeMatch(of: reply) else { return nil }
+        let word = String(match.1)
+        let digit = word.wholeMatch(of: numeric).flatMap { Int($0.1) }.map { $0 - 1 }
+        return word == "last" ? count - 1 : ordinals.firstIndex(of: word) ?? digit
+    }
+
     func answer(_ text: String) throws -> Reply? {
         guard text.utf8.count <= 120 else { return nil }
         if let match = text.wholeMatch(of: #/(?i)(?:please )?(?:(?:click(?: on)?|choose|use|i mean) )?(?:the )?(one .+?)(?: please)?[.!?]?/#),
@@ -206,9 +213,7 @@ struct ClickChoices: LocalizedError, @unchecked Sendable {
             let ranked = positions.indices.sorted { positions[$0] < positions[$1] }
             index = positions[ranked[1]] - positions[ranked[0]] > 8 ? ranked[0] : nil
         } else {
-            let digit = word.wholeMatch(of: Self.numeric).flatMap { Int($0.1) }.map { $0 - 1 }
-            let number = word == "last" ? options.count - 1 : Self.ordinals.firstIndex(of: word) ?? digit
-            guard let number else { return nil }
+            guard let number = Self.position(text, count: options.count) else { return nil }
             index = number < options.count ? ordered?[number] : nil
         }
         guard let index, expires > .now else { throw ControlError("Name the button and its location again.") }

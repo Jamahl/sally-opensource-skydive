@@ -2,6 +2,31 @@ import SallyCore
 import Testing
 
 @Suite struct ParserTests {
+    @Test func typingAfterLaunch() {
+        let pair: [Action] = [.launch("Apps"), .type("Stremio")]
+        #expect(Commands.parseSpeech("Open Apps and type in Stremio") == pair)
+        #expect(Commands.parseSpeech("Open Apps then enter Stremio") == pair)
+        #expect(Commands.parseSpeech("type in Stremio") == [.type("Stremio")])
+        #expect(Commands.parseSpeech("enter blue shoes then click Send") == [.type("blue shoes then click Send")])
+        #expect(Commands.parseSpeech("dictate in the morning") == [.type("in the morning")])
+        #expect(Commands.parseSpeech("enter") == [.shortcut("return")])
+        #expect(ActionPolicy.rules(pair, planned: false).isEmpty)
+        #expect(!ActionPolicy.rules(pair, planned: true).isEmpty)
+        #expect(!ActionPolicy.rules([.launch("Terminal"), .type("text")], planned: false).isEmpty)
+        #expect(!ActionPolicy.rules(pair + [.shortcut("return")], planned: false).isEmpty)
+    }
+
+    @Test func visibleReferences() {
+        #expect(Commands.parseSpeech("Click on the Guardian logo.") == [.click("Guardian logo")])
+        #expect(Commands.parseSpeech("Click on the tweet by Marc") == [.click("tweet by Marc")])
+        #expect(Commands.parseSpeech("Click on that article by Satya") == [.click("article by Satya")])
+        #expect(Commands.parseSpeech("Open the story from Alex") == [.click("story from Alex")])
+        #expect(Commands.parseSpeech("Click on the link in grid 20.") == [.grid("link 20")])
+        #expect(Commands.parseSpeech("Click the button in grid cell twenty") == [.grid("button 20")])
+        #expect(Commands.parseSpeech("Click grid 20") == [.grid("click 20")])
+        #expect(Commands.parseSpeech("Click the link in grid 37") == nil)
+    }
+
     @Test func scopedArticles() {
         #expect(Commands.parseSpeech("Click on the first article in the newest section.") == [.sectionLink(1, "newest")])
         #expect(Commands.parseSpeech("Can you click the 2nd story under Latest News?") == [.sectionLink(2, "latest news")])
@@ -353,5 +378,17 @@ import Testing
         #expect(ActionPolicy.needsReview([.closeWindow], planned: false))
         #expect(Commands.parseSpeech("close the current tab") == [.closeTab])
         #expect(Commands.parseSpeech("type close this window") == [.type("close this window")])
+    }
+}
+
+extension ParserTests {
+    @Test func speechBoundaries() {
+        #expect(Commands.parseSpeech("Could you just click the first link, I mean the third one") == [.webLink(3)])
+        #expect(Commands.parseSpeech("type the words click Send then click Preview") == [.type("click Send then click Preview")])
+        #expect(Commands.parseSpeech("please type the first link, I mean the third one") == [.type("the first link, I mean the third one")])
+        #expect(Commands.parseSpeech("click the second link in a new tab") == [.linkEffect(.newTab, 2, .main, nil)])
+        #expect(Commands.parseSpeech("the one just below my mouse") == [.click("one just below my mouse")])
+        #expect(Commands.parseSpeech("turn the volume up to forty-five percent") == [.volume(.level(45))])
+        #expect(Commands.parseSpeech("turn the volume up by 5 percent") == [.volume(.adjust(5))])
     }
 }

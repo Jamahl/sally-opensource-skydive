@@ -4,6 +4,14 @@ Press **Control Shift Space** once to start listening. Speak directly. Stop with
 
 To check a phrase without doing anything, open **Sally → Commands & preview** and type it in the preview. This shows the direct interpretation before any local model or screen lookup. To actually run a typed command, press **Control Shift Return**.
 
+Say **“Open Apps and type in Stremio”** or **“Open Apps”**, then **“Type S T R E M I O”**. Sally uses the focused editable field. Say “Dictate in the morning” to keep a leading “in”. In Spotlight, Sally joins three or more individually spelled letters into one search term. Check the results before saying “Press Return”. Ordinary text fields keep the spaces.
+
+## Teach Sally
+
+Open **Learn Mode** from Sally’s menu or Setup. Turn on snapshots for screen context and voice clips for speech testing if you want them. Press **Start recording**. Say your intention, demonstrate it with your mouse or keyboard, and explain your reasoning. Sally observes app switches, clicks, scrolling and common shortcuts. Typed characters are excluded. Snapshots can still show visible text, so pause before handling private information.
+
+Use **Pause** between demonstrations to separate them. **Stop** or Control Shift Space opens review. Correct “What you meant”, check the suggested matches and remove unwanted examples, audio or snapshots. Save locally before quitting. **Saved lessons** opens the folder containing examples.json and any attachments. Nothing is sent for training. To teach an immediately usable command, review the steps and choose **Create workflow**. That workflow is separate from the saved examples.
+
 ## While you speak
 
 Sally starts reading relevant controls and interpreting likely requests while you speak. She waits for a final transcript before acting. She allows a shorter pause after familiar commands such as “Open Google Chrome” and more time after “Click Send” or the start of dictation. Say a correction like “actually, don’t” in the same breath. A longer pause can still end a command. For several sentences, use “Start dictation”.
@@ -156,14 +164,14 @@ Try [the practice article](Sally-Paragraph-Practice.html) in Chrome. Say “Get 
 | Highlight the second sentence in the third paragraph | Selects “The baker hung a sign outside.” in the practice article. |
 | Select from old jetty to the swell | Includes both phrases and the link in between. Both endpoints must be unique in one visible paragraph. |
 | Select from baker to sign in the second sentence of the third paragraph | Narrows the search to one sentence. Add “and copy it” to copy after verification. |
-| Select the second paragraph on this page | Targets the web page even if the cursor is in a text box. |
+| Highlight the second paragraph | Selects the second body paragraph. Add “on this page” to target the article while editing a field. |
 | Highlight the last paragraph and copy it | Selects the last paragraph and copies after Sally verifies the selection. |
 | Highlight blue shoes | Selects a unique matching phrase in the focused text box. |
 | Copy the paragraph at the top | Copies the first visible body paragraph on an accessible webpage. |
 | Paste it here | Pastes into the current selection or insertion point. |
 | Undo the last action | Sends Command Z. |
 
-On a webpage, Sally counts visible body paragraphs. Add “on this page” to target the article while editing a field. For a partial selection, keep both ends in view. Chrome can take a moment to supply letter positions when first activated. Sally stops if a range is ambiguous, starts on a clickable link or cannot be verified.
+On a webpage, Sally counts from the first visible body paragraph. For a numbered selection, she can scroll down to a nearby paragraph and verify its text again. “Last paragraph” and direct paragraph copying use visible text. For a partial selection, keep both ends in view. Chrome can take a moment to supply letter positions when first activated. Sally stops if a range is ambiguous, starts on a clickable link or cannot be verified.
 
 ## Navigate and control the Mac
 

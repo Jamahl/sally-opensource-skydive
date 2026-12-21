@@ -45,11 +45,13 @@ import Foundation
         case "section.aiff": ["click on the first article in the newest section", "click the first article in the newest section"]
         case "desktop.aiff": ["close the settings notification", "read that notification", "close it"]
         case "search.aiff": ["search for the best decision models"]
-        case "paragraph.aiff": ["highlight the first paragraph", "highlight the second sentence in the third paragraph", "can you get rid of that banner"]
+        case "paragraph.aiff": ["highlight the first paragraph", "highlight the second paragraph", "highlight the second sentence in the third paragraph", "can you get rid of that banner"]
         case "spatial.aiff": ["click alpha", "the one underneath that", "click the magnifying glass"]
         default: ["open safari", "scroll down", "type a quick note for me", "stop listening"]
         }
-        precondition(commands == expected, "Unexpected commands: \(commands)")
+        // Apple's recognizer can emit either spelling for this spoken ordinal.
+        let normalized = commands.map { $0 == "highlight the 2nd paragraph" ? "highlight the second paragraph" : $0 }
+        precondition(normalized == expected, "Unexpected commands: \(commands)")
         print("Verified \(partials) partials and \(commands.count) final commands.")
     }
 }

@@ -11,6 +11,9 @@ final class SallyApp: NSObject, NSApplicationDelegate {
     }
 
     private let session = Session()
+    private let learn = LearnSession()
+    private var lessonWindow: NSWindow?
+    private var recorderBar: NSPanel?
     private lazy var hud = HUD(session)
     private lazy var keys = HotKeys { [weak self] id in
         if id == 1 { self?.handleVoice() } else { self?.handleType() }
@@ -22,6 +25,11 @@ final class SallyApp: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        learn.changed = { [weak self] in self?.handleLearnChange() }
+        for name in [NSWorkspace.willSleepNotification, NSWorkspace.sessionDidResignActiveNotification,
+                     NSWorkspace.screensDidSleepNotification] {
+            NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(handleSleep), name: name, object: nil)
+        }
         session.onPhase = { [weak self] phase in
             guard let self else { return }
             self.hud.update(phase)
@@ -53,7 +61,19 @@ final class SallyApp: NSObject, NSApplicationDelegate {
         return true
     }
 
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard GemmaSpeech.resources != nil else { return .terminateNow }
+        session.stop()
+        Task {
+            await session.waitForSpeechShutdown()
+            sender.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
+        learn.changed = {}
+        learn.discard()
         session.stop()
         session.model.shutdown()
     }
@@ -71,6 +91,15 @@ final class SallyApp: NSObject, NSApplicationDelegate {
             return entry
         }
         item("Open Sally", #selector(handleSetup), "macwindow", in: menu)
+        if learn.active {
+            status.button?.image = NSImage(systemSymbolName: learn.state == .recording ? "record.circle" : "pause.circle", accessibilityDescription: "Sally Learn Mode")
+            status.button?.toolTip = "Sally Learn Mode"
+            item(learn.state == .paused ? "Resume recording" : "Pause recording", #selector(handlePause), "pause.circle", in: menu)
+            item("Stop and review", #selector(handleStop), "stop.circle", in: menu)
+            status.menu = menu
+            return
+        }
+        item(learn.state == .review ? "Review Learn Mode…" : "Learn Mode…", #selector(handleLearn), "graduationcap", in: menu)
         item(active ? "Stop listening" : "Start listening", #selector(handleVoice), active ? "mic.slash" : "mic", in: menu)
         item("Type a command", #selector(handleType), "keyboard", in: menu)
         item("Stop all actions", #selector(handleStop), "stop.circle", in: menu)
@@ -98,6 +127,11 @@ final class SallyApp: NSObject, NSApplicationDelegate {
             option.tag = width
             option.state = BarLayout.width == width ? .on : .off
         }
+        if GemmaSpeech.resources != nil {
+            let gemma = item("Gemma search corrections", #selector(handleGemma), "waveform", in: menu)
+            gemma.state = GemmaSpeech.enabled ? .on : .off
+            gemma.toolTip = "Compare spoken search queries on this Mac. Apple handles live previews and other commands."
+        }
         let echo = item("Filter Mac playback", #selector(handleEcho), "waveform", in: menu)
         echo.state = SpeechEngine.filterPlayback ? .on : .off
         echo.toolTip = "Reduce audio from videos and speakers before transcription. Changes restart listening."
@@ -110,6 +144,14 @@ final class SallyApp: NSObject, NSApplicationDelegate {
     @objc private func handleContext() { showSetup(.profile) }
     @objc private func handleCommands() { showSetup(.commands) }
     @objc private func handleRules() { showSetup(.rules) }
+    @objc private func handleGemma() {
+        GemmaSpeech.enabled.toggle()
+        if session.listening || session.phase == .starting {
+            session.stop()
+            handleVoice()
+        }
+        updateMenu()
+    }
     @objc private func handleEcho() {
         SpeechEngine.filterPlayback.toggle()
         if session.listening || session.phase == .starting {
@@ -132,14 +174,73 @@ final class SallyApp: NSObject, NSApplicationDelegate {
     }
 
     @objc private func handleVoice() {
+        if learn.active { learn.stop(); return }
+        lessonWindow?.orderOut(nil)
         if session.listening || session.phase == .starting { handleStop(); return }
         inTargetApp { self.session.toggleVoice() }
     }
 
-    @objc private func handleType() { inTargetApp { self.session.beginTyping() } }
-    @objc private func handleStop() { activation?.cancel(); session.stop() }
+    @objc private func handleType() {
+        guard !learn.active else { return }
+        lessonWindow?.orderOut(nil)
+        inTargetApp { self.session.beginTyping() }
+    }
+    @objc private func handleStop() { activation?.cancel(); session.stop(); learn.stop() }
     @objc private func handleSetup() { showSetup() }
     @objc private func handleQuit() { NSApp.terminate(nil) }
+
+    @objc private func handlePause() {
+        if learn.state == .paused { learn.begin() } else { learn.pause() }
+    }
+
+    @objc private func handleSleep() {
+        if learn.active { learn.pause(reason: "Session inactive. Resume when ready.", dropSpeech: true) }
+    }
+
+    @objc private func handleLearn() {
+        activation?.cancel()
+        session.stop()
+        window?.orderOut(nil)
+        if lessonWindow == nil {
+            let panel = NSWindow(contentRect: .zero, styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
+            panel.title = "Sally · Learn Mode"
+            panel.isReleasedWhenClosed = false
+            panel.contentView = NSHostingView(rootView: LearnView(learn: learn))
+            panel.setContentSize(NSSize(width: 780, height: 565))
+            panel.center()
+            lessonWindow = panel
+        }
+        NSApp.activate()
+        lessonWindow?.makeKeyAndOrderFront(nil)
+    }
+
+    private func handleLearnChange() {
+        updateMenu()
+        if learn.active {
+            activation?.cancel()
+            session.stop()
+            lessonWindow?.orderOut(nil)
+            window?.orderOut(nil)
+            if recorderBar == nil {
+                let panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+                panel.level = .floating
+                panel.hidesOnDeactivate = false
+                panel.isMovableByWindowBackground = true
+                panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+                panel.backgroundColor = .clear
+                panel.isOpaque = false
+                panel.contentView = NSHostingView(rootView: LearnBar(learn: learn))
+                let screen = NSScreen.main?.visibleFrame ?? .zero
+                panel.setFrame(CGRect(x: screen.midX - 230, y: screen.maxY - 76, width: 460, height: 64), display: true)
+                recorderBar = panel
+            }
+            recorderBar?.orderFrontRegardless()
+        } else {
+            recorderBar?.orderOut(nil)
+            if !NSApp.isRunning { return }
+            handleLearn()
+        }
+    }
 
     @objc private func handlePractice() {
         // LaunchServices can block when handing a File Provider bundle resource
@@ -188,11 +289,14 @@ final class SallyApp: NSObject, NSApplicationDelegate {
     }
 
     private func showSetup(_ page: SetupPage = .setup, activate: Bool = true) {
+        if learn.active { learn.stop(); return }
+        lessonWindow?.orderOut(nil)
         handleStop()
         if let app = NSWorkspace.shared.frontmostApplication, app != .current { previousApp = app }
         let view = SetupView(model: session.model, page: page, keysReady: keys.registered,
                              voice: { [weak self] in self?.handleVoice() },
                              type: { [weak self] in self?.handleType() },
+                             learn: { [weak self] in self?.handleLearn() },
                              practice: { [weak self] in self?.handlePractice() })
         let host = NSHostingView(rootView: view)
         let panel = window ?? NSWindow(contentRect: .zero, styleMask: [.titled, .closable, .fullSizeContentView],

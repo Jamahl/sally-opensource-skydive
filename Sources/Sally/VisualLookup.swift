@@ -2,6 +2,14 @@ import AppKit
 import SallyCore
 
 extension Target {
+    func verifiedHit(at location: CGPoint) async throws -> VisibleControl? {
+        let controls = MacControls(pid: pid, expected: identity)
+        let window = try controls.windowIdentity()
+        guard let hit = controls.atPoint(location, systemWide: true),
+              asElement(hit.element.read("AXWindow")) == window.element else { return nil }
+        return hit
+    }
+
     func pressIcon(_ lookup: IconLookup) async throws -> ClickAnchor {
         guard CGPreflightScreenCaptureAccess() else { throw lookup }
         let bounds = try await frame()
@@ -12,6 +20,16 @@ extension Target {
             throw ControlError("The symbol changed. Name it again.")
         }
         return try controls.pressIcon(lookup, index: index, state: state)
+    }
+
+    func previewHit(_ lines: [(text: String, frame: CGRect)], name: String) async throws -> VisibleControl? {
+        let requested = ControlLabel.requestedLabel(name)
+        let exact = lines.filter { ControlLabel.printedMatch($0.text, requested: requested) }
+        guard exact.count == 1 else { return nil }
+        let controls = MacControls(pid: pid, expected: identity)
+        let hits = try controls.visibleControls(at: exact, named: name)
+        guard hits.count == 1, let hit = hits.first, hit.matchesCurrentCaption(requested) else { return nil }
+        return hit
     }
 
     func visualCandidates(image: Data, frame: CGRect, name: String?) async throws -> [VisibleControl] {

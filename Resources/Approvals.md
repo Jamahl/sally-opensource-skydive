@@ -26,7 +26,7 @@ Other combinations — Control Tab, Control Shift Tab, Command Shift T, Command 
 
 Sally reviews the whole sequence if any step needs individual review or falls outside this list. Allowed steps include opening apps and websites, scrolling, opening settings, volume, numbered links, named clicks, focus, named fills, input with supplied text, personal details, play or pause, paragraph copying, text selection, dismissing one visible Mac notification and closing a tab.
 
-The sequence shortcut list is narrower. Tab, Shift Tab, Command T, Command A, Command X, Command C, Command V, Command B, Command I and Command U. A sequence made entirely of the routine actions below can also run immediately. Other mixes, including free typing or cursor clicks combined with other steps, need review.
+The sequence shortcut list is narrower. Tab, Shift Tab, Command T, Command A, Command X, Command C, Command V, Command B, Command I and Command U. A sequence made entirely of the routine actions below can also run immediately. Opening an ordinary app followed immediately by typing into its focused field runs directly as a two-step command. Terminal and automation apps still require review. Other mixes involving free typing or cursor clicks need review.
 
 ## Goals handled by local Glimmer
 

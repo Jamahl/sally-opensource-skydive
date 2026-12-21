@@ -7,13 +7,14 @@
     <key>CFBundleExecutable</key><string>Sally</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleIconFile</key><string>Sally</string>
-    <key>CFBundleShortVersionString</key><string>0.21.0</string>
-    <key>CFBundleVersion</key><string>29</string>
+    <key>CFBundleShortVersionString</key><string>0.28.2</string>
+    <key>CFBundleVersion</key><string>44</string>
     <key>LSMinimumSystemVersion</key><string>26.0</string>
     <key>LSUIElement</key><true/>
     <key>NSHighResolutionCapable</key><true/>
-    <key>NSMicrophoneUsageDescription</key><string>Sally uses your microphone for local voice commands while listening is on.</string>
-    <key>NSScreenCaptureUsageDescription</key><string>Sally can refresh the active window while listening and capture the display under your pointer when you ask about the screen. Images are processed locally.</string>
+    <key>NSAppleEventsUsageDescription</key><string>Sally uses Chrome to find and select an already open tab when you ask. Tab addresses stay on this Mac.</string>
+    <key>NSMicrophoneUsageDescription</key><string>Sally transcribes commands and Learn Mode narration locally. You can choose to keep voice clips with lessons.</string>
+    <key>NSScreenCaptureUsageDescription</key><string>Sally can refresh the active window while listening and capture the display under your pointer when you ask about the screen. Learn Mode can save reviewed snapshots locally when enabled.</string>
     <key>NSAccessibilityUsageDescription</key><string>Sally needs Accessibility to type, click and navigate in the apps you control.</string>
 </dict>
 </plist>

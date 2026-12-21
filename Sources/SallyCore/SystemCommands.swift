@@ -33,9 +33,9 @@ extension Commands {
         case "turn on bluetooth", "turn bluetooth on", "enable bluetooth", "switch on bluetooth": return .bluetooth(true)
         default: break
         }
-        if let match = text.wholeMatch(of: #/(?:(?:set|change|turn) )?(?:the |my )?(?:system |output )?volume (?:to |at )?([0-9]{1,3})(?:%| percent)?/#),
-           let level = Int(match.1), level <= 100 { return .volume(.level(level)) }
-        if let match = text.wholeMatch(of: #/((?:turn )?(?:the )?volume (?:up|down)|(?:turn up|turn down|raise|lower|increase|decrease) (?:the )?volume|(?:make it )?(?:louder|quieter))(?: (?:by )?([0-9]{1,3})(?:%| percent)?)?/#) {
+        if let match = text.wholeMatch(of: #/(?:(?:set|change|turn) )?(?:the |my )?(?:system |output )?volume (?:(?:up |down )?(?:to |at ))?([0-9]{1,3}|[a-z]+(?:[ -][a-z]+)??)(?:%| percent)?/#),
+           let level = Int(match.1) ?? spokenNumbers[match.1.replacingOccurrences(of: "-", with: " ")], level <= 100 { return .volume(.level(level)) }
+        if let match = text.wholeMatch(of: #/((?:turn )?(?:the )?volume (?:up|down)|(?:turn up|turn down|raise|lower|increase|decrease) (?:the )?volume|(?:make it )?(?:louder|quieter))(?: a little| (?:by )?([0-9]{1,3})(?:%| percent)?)?/#) {
             let step = match.2.flatMap { Int($0) } ?? 6
             guard (1...100).contains(step) else { return nil }
             let up = ["up","increase","raise","louder"].contains { match.1.contains($0) }

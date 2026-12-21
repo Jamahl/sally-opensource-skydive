@@ -36,3 +36,35 @@ extension Commands {
         return .visit(url.absoluteString)
     }
 }
+
+extension Commands {
+    /// Resolve an existing tab before the general app launcher or website opener.
+    static func existingChromeTab(_ phrase: String) -> Action? {
+        guard phrase.utf8.count <= 280, phrase.localizedCaseInsensitiveContains("tab") else { return nil }
+        let text = phrase.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: " .!?"))
+            .replacing(#/,? please$/#, with: "")
+            .replacing(#/ (?:in|on) (?:my )?(?:google )?chrome\b/#, with: "")
+            .replacing(#/^(?:we|i) (?:have|have got) (?:an? )?open tab (?:with|for|on) (.+?)[,.]? (?:can|could|would) you (?:find it|switch to it|bring it up)$/#, with: { "find the " + $0.1 + " tab" })
+        guard let m = text.wholeMatch(of: #/(?:find|locate|show(?: me)?|bring up|switch (?:back )?to|go (?:back )?to|take me (?:back )?to) (?:my |the |an? )?(?:existing |open )?(?:(first|second|third|fourth|fifth|[1-9]\d?)(?:st|nd|rd|th)? )?(?:([a-z0-9][a-z0-9 .-]{0,76}?) (?:chrome )?tab|(?:chrome )?tab (?:with|for|on|called|named|showing) ([a-z0-9][a-z0-9 .-]{0,76}))(?: (?:that )?(?:is |i have )?open)?/#) else { return nil }
+        let raw = String(m.2 ?? m.3 ?? "").trimmingCharacters(in: .whitespaces)
+        guard !raw.isEmpty, !raw.contains(#/\b(?:next|previous|last|new|current|another|this|that|other|first|second|third|and|then|except|not|don't|safari|firefox|brave|edge)\b/#) else { return nil }
+        let position = m.1.flatMap { Int($0) ?? ["first":1, "second":2, "third":3, "fourth":4, "fifth":5][String($0)] }
+        if ["x","twitter","ex dot com"].contains(raw) { return .chromeTab("x.com", position) }
+        if case .visit(let site) = navigation("go to " + raw), let host = URL(string: site)?.host {
+            return .chromeTab(host, position)
+        }
+        guard !raw.contains("."), !raw.contains(" dot ") else { return nil }
+        return .chromeTab(raw, position)
+    }
+
+    public static func tabMatches(_ query: String, address: String, title: String) -> Bool {
+        guard let url = URL(string: address), ["http","https"].contains(url.scheme?.lowercased() ?? ""),
+              let host = url.host?.lowercased() else { return false }
+        if query.contains(".") {
+            let domain = query.replacing(#/^www\./#, with: "")
+            return host == domain || host.hasSuffix("." + domain)
+        }
+        let words = title.lowercased().split { !$0.isLetter && !$0.isNumber }.joined(separator: " ")
+        return (" " + words + " ").contains(" " + query + " ")
+    }
+}

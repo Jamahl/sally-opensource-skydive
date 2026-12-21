@@ -3,6 +3,13 @@ set -euo pipefail
 cd "${0:A:h:h}"
 mkdir -p work/checks
 swift test
+if [[ "${1:-}" == --prompt ]]; then
+    swiftc -parse-as-library -I .build/debug/Modules .build/debug/SallyCore.build/*.swift.o \
+      Sources/Sally/{ScreenRegion,MacControls,TextSpan,AppCommand,SpatialClick,IconGlyph,NotificationControls}.swift \
+      Scripts/PromptCheck.swift -o work/checks/prompt-check
+    work/checks/prompt-check
+    exit 0
+fi
 swiftc -parse-as-library Sources/Sally/SpeechEngine.swift Scripts/SpeechEndpointCheck.swift -o work/checks/endpoint
 work/checks/endpoint
 swiftc -parse-as-library Sources/SallyCore/*.swift Scripts/ScenarioAudit.swift -o work/checks/scenarios
@@ -23,7 +30,7 @@ say -v Samantha -o work/checks/browser.aiff "Open Google Chrome. [[slnc 500]] Op
 work/checks/speech work/checks/browser.aiff
 say -v Samantha -o work/checks/search.aiff "Search for the best decision models. [[slnc 1500]]"
 work/checks/speech work/checks/search.aiff
-say -v Samantha -o work/checks/paragraph.aiff "Highlight the first paragraph. [[slnc 1100]] Highlight the second sentence in the third paragraph. [[slnc 1100]] Can you get rid of that banner? [[slnc 1600]]"
+say -v Samantha -o work/checks/paragraph.aiff "Highlight the first paragraph. [[slnc 1100]] Highlight the second paragraph. [[slnc 1100]] Highlight the second sentence in the third paragraph. [[slnc 1100]] Can you get rid of that banner? [[slnc 1600]]"
 work/checks/speech work/checks/paragraph.aiff
 say -v Samantha -o work/checks/section.aiff "Click on the first article in the newest section. [[slnc 1200]] Click the first article [[slnc 280]] in the newest section. [[slnc 1600]]"
 work/checks/speech work/checks/section.aiff

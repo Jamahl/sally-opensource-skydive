@@ -10,7 +10,9 @@ struct WebContext: Equatable, Sendable {
     var navigation = false
     var heading = false
     var sectionPath = [Int]()
+    var logo: String?
     var story = false
+    var byline = false
     var item: Int?
     var list: Int?
     var row: Int?
@@ -21,6 +23,7 @@ struct WebContext: Equatable, Sendable {
         "sponsored", "advertisement", "byline", "author", "post-meta", "article-meta",
         "comments", "share", "related-stories", "related-posts", "votelinks"
     ]
+    private static let bylineClasses: Set<String> = ["author", "byline", "author-name", "post-author"]
     private static let cards: Set<String> = [
         "article", "story", "post", "entry", "card", "story-card", "article-card",
         "news-item", "feed-item", "search-result", "result-item", "product-card"
@@ -32,6 +35,7 @@ struct WebContext: Equatable, Sendable {
 
     fileprivate mutating func visit(_ node: Node, id: Int) {
         let classes = node.classes
+        if !Self.bylineClasses.isDisjoint(with: classes) { byline = true }
         if node.subrole == "AXLandmarkNavigation" || node.rawRole == "AXToolbar" { navigation = true }
         if ["AXLandmarkNavigation", "AXLandmarkBanner", "AXLandmarkComplementary",
             "AXLandmarkContentInfo", "AXLandmarkSearch"].contains(node.subrole) ||
@@ -48,6 +52,8 @@ struct WebContext: Equatable, Sendable {
         }
         if node.rawRole == "AXHeading" || !Self.titles.isDisjoint(with: classes) { heading = true }
         if techmeme {
+            if classes.contains("item") { item = id }
+            if classes.contains("shrtbl") { byline = true }
             // Both the main feed and the news sidebar mark their titles as "ourh".
             if classes.contains("nfdl") { excluded = true }
             if classes.contains("ii") || classes.contains("ourh") { story = true }
@@ -104,6 +110,35 @@ struct ControlLabel: Equatable, Sendable {
         name.replacing(spokenPosition, with: "").replacing(spokenRole, with: "")
     }
 
+    // A header wordmark often exposes a destination, e.g. “Brand – Back to home
+    // Brand” (the second name comes from an SVG title). Keep this separate from
+    // ordinary text matching so a headline mentioning the brand cannot win.
+    static func logoRequest(_ name: String) -> String? {
+        guard name.contains(#/(?i)\b(?:logo|wordmark|masthead)\b/#),
+              let m = requestedLabel(name).wholeMatch(of: #/(?i)(?:(?:the |that )?(.+?) )?(?:logo|wordmark|masthead)/#) else { return nil }
+        return key(String(m.1 ?? "").replacing(#/(?i)^the /#, with: ""))
+    }
+
+    private static let homeLabel = #/(?i)(.+?)[\s:|·,–—-]+(?:(?:go |return |back )?to (?:the )?|back )?home(?: ?page)?(?:[\s:|·,–—-]+(.+))?/#
+
+    static func logoBrand(_ text: String, url: URL?, header: Bool) -> String? {
+        guard text.count <= 110 else { return nil }
+        let label = text.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacing(#/^(?:go to |visit )?(?:the )?/#, with: "")
+        if label != "back to home", let m = label.wholeMatch(of: homeLabel) {
+            let brand = key(String(m.1))
+            if let suffix = m.2, key(String(suffix).replacing(#/^the /#, with: "")) != brand { return nil }
+            return brand
+        }
+        if let named = logoRequest(label), !named.isEmpty { return named }
+        guard header, let url, ["", "/", "/home"].contains(url.path),
+              let host = url.host?.lowercased().split(separator: ".").first(where: { !["www", "m"].contains($0) }) else { return nil }
+        let site = String(host)
+        let brand = key(label)
+        if ["home", "homepage", "logo", "backtohome"].contains(brand) { return site }
+        return site == brand || site == "the" + brand ? brand : nil
+    }
+
     private static let disclosure = #/(?i)(?:show|see|read|view|load) (?:more|less)/#
 
     static func isDisclosure(_ text: String) -> Bool {
@@ -114,6 +149,9 @@ struct ControlLabel: Equatable, Sendable {
     // confined to complete disclosure captions, never arbitrary link names.
     static func printedMatch(_ text: String, requested: String) -> Bool {
         if navigationMatch(text, requested: requested) { return true }
+        if let brand = logoRequest(requested), !brand.isEmpty {
+            return key(text.replacing(#/(?i)^the /#, with: "")) == brand
+        }
         guard isDisclosure(requested), text.last == "v" || text.last == "V" else { return false }
         return key(String(text.dropLast())) == key(requested)
     }
@@ -165,6 +203,14 @@ struct ControlLabel: Equatable, Sendable {
         guard !target.isEmpty else { return [] }
         var matches: [Int]
         if !fieldOnly {
+            if let brand = logoRequest(name) {
+                let logos = labels.indices.filter { index in
+                    guard let logo = labels[index].web?.logo else { return false }
+                    return brand.isEmpty || logo == brand || logo == "the" + brand
+                }
+                let header = logos.filter { labels[$0].region == .header }
+                if !logos.isEmpty { return header.isEmpty ? logos : header }
+            }
             matches = labels.indices.filter { key(labels[$0].name) == target }
             if matches.isEmpty {
                 let query = Query(name)
@@ -224,7 +270,7 @@ struct ControlLabel: Equatable, Sendable {
 struct WindowIdentity: Equatable, @unchecked Sendable {
     let element: AXUIElement
     let title: String?
-    fileprivate let document: String?
+    let document: String?
 }
 
 struct VisualLookup: LocalizedError {
@@ -383,6 +429,71 @@ private struct SectionHeading {
     }
 }
 
+// Only collect byline evidence for explicit author requests, never during background scans.
+struct AuthorLookup {
+    let author: String
+    let post: Bool
+    private var matches = [(context: WebContext, frame: CGRect, profile: URL?)]()
+
+    init?(_ name: String) {
+        guard let m = name.wholeMatch(of: #/(?i)(tweet|post|article|story|headline) (?:by|from|written by) (.+)/#) else { return nil }
+        author = Self.words(String(m.2))
+        guard !author.isEmpty else { return nil }
+        post = ["post", "tweet"].contains(m.1.lowercased())
+    }
+
+    private static func words(_ text: String) -> String {
+        text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
+            .split { !$0.isLetter && !$0.isNumber && $0 != "_" }.joined(separator: " ")
+    }
+
+    mutating func observe(_ node: Node, element: AXUIElement, context: WebContext, bounds: CGRect) {
+        guard !context.navigation, node.allowed, node.role == "link" || node.rawRole == "AXStaticText",
+              let frame = node.frame, frame.intersection(bounds).height > 2,
+              let text = node.label?.name ?? (element.read("AXValue") as? String) ?? (element.read("AXTitle") as? String),
+              text.count <= 120 else { return }
+        let parts = text.split(whereSeparator: { "/·|:".contains($0) })
+        guard let first = parts.first else { return }
+        let line = Self.words(String(first))
+        let name = line.replacing(#/^(?:written by|by) /#, with: "")
+        guard name == author || name.hasPrefix(author + " "), name.split(separator: " ").count <= 6 else { return }
+        let profile = node.role == "link" ? node.url : nil
+        guard context.byline || line != name || (context.techmeme && text.contains("/")) ||
+              (profile != nil && !context.heading && !context.story && (post || context.item != nil)) else { return }
+        matches.append((context, frame, profile))
+    }
+
+    func select(_ labels: [ControlLabel]) throws -> Int {
+        var found = [URL: Int]()
+        for (index, label) in labels.enumerated() {
+            guard let web = label.web, !web.navigation, !web.byline, let url = web.url,
+                  let frame = label.frame else { continue }
+            let path = url.pathComponents
+            let status = path.count == 4 && ["status","statuses","posts"].contains(path[2])
+            if post {
+                guard status || (web.heading && web.item != nil) else { continue }
+            } else if !(web.story || web.heading || (web.item != nil && !web.excluded && label.name.count > 25)) { continue }
+            for mark in matches where mark.profile != url {
+                if let profile = mark.profile, status {
+                    guard profile.host == url.host, profile.pathComponents == Array(path.prefix(2)) else { continue }
+                }
+                if web.item != nil || mark.context.item != nil {
+                    guard web.item == mark.context.item else { continue }
+                } else {
+                    guard frame.maxX > mark.frame.minX, frame.minX < mark.frame.maxX,
+                          frame.minY >= mark.frame.minY - 6, frame.minY - mark.frame.maxY < 35 else { continue }
+                }
+                found[url] = index
+            }
+        }
+        guard let index = found.values.first else {
+            throw ControlError("I couldn’t match a visible \(post ? "post" : "article") to \(author). Try the full name or show grid.")
+        }
+        guard found.count == 1 else { throw ControlError("Several items match \(author). Say the headline or use the grid.") }
+        return index
+    }
+}
+
 struct ControlSnapshot: @unchecked Sendable {
     let window: WindowIdentity
     var targets: [(label: ControlLabel, element: AXUIElement)]
@@ -390,12 +501,13 @@ struct ControlSnapshot: @unchecked Sendable {
     var page: AXUIElement?
     var pageURL: URL?
     var forPlanning = false
+    var prefetched = false
     var excerpts = [String]()
     var focused: AXUIElement?
     var panels = [ScreenRegion: Int]()
     var icons = [(label: ControlLabel, element: AXUIElement)]()
     fileprivate var numbered = NumberedLinks()
-    fileprivate let created = ContinuousClock.now
+    let created = ContinuousClock.now
 }
 
 struct MacControls {
@@ -441,12 +553,21 @@ struct MacControls {
         try snapshot().targets.map(\.label)
     }
 
-    func checkTypingTarget() throws {
-        _ = try windowIdentity()
-        guard !IsSecureEventInputEnabled(), let field = asElement(app.read("AXFocusedUIElement")),
-              let node = Node(field), node.role == "field", node.allowed else {
-            throw ControlError("Focus an editable, non-password field first.")
+    @discardableResult func checkTypingTarget() throws -> AXUIElement {
+        let window = try windowIdentity()
+        guard !IsSecureEventInputEnabled() else { throw ControlError("Secure keyboard input is on.") }
+        guard let field = asElement(app.read("AXFocusedUIElement")),
+              let node = Node(field), node.role == "field" else {
+            throw ControlError("No text box has focus. Click the field or name it.")
         }
+        guard node.allowed else { throw ControlError("This field is protected or read-only.") }
+        if bundleID == "com.apple.Spotlight" {
+            guard node.subrole == "AXSearchField", field.read("AXFocused") as? Bool == true,
+                  asElement(field.read("AXWindow")) == window.element else {
+                throw ControlError("Spotlight’s search box lost focus.")
+            }
+        }
+        return field
     }
 
     // Command-W may close a document. Only fall back to it in a known browser.
@@ -470,11 +591,53 @@ struct MacControls {
         }
     }
 
+    func clickInside(_ cell: CGRect, role: String, validate: (ControlLabel) throws -> Void) throws {
+        let state = try scan(in: windowIdentity(), useCache: false)
+        guard state.complete else { throw ControlError("I couldn’t check the whole cell. Zoom in and try again.") }
+        let candidates = state.targets.filter { target in
+            guard target.label.role == role, let frame = target.label.frame else { return false }
+            let area = frame.intersection(cell)
+            return area.width > 2 && area.height > 2
+        }
+        guard candidates.count == 1, let target = candidates.first else {
+            throw ControlError(candidates.isEmpty ? "No visible \(role) in that cell." : "Several \(role)s in that cell. Zoom in or name one.")
+        }
+        try clickVisible(target, inside: cell, window: state.window, validate: validate)
+    }
+
+    private func clickVisible(_ target: (label: ControlLabel, element: AXUIElement), inside cell: CGRect,
+                              window: WindowIdentity, validate: (ControlLabel) throws -> Void) throws {
+        guard let frame = target.label.frame else { throw ControlError("That target has no visible position.") }
+        let area = frame.intersection(cell)
+        let center = CGPoint(x: area.midX, y: area.midY)
+        let firstLine = CGPoint(x: area.minX + min(10, area.width/2), y: area.minY + min(8, area.height/2))
+        for (index, point) in [center, firstLine].enumerated() {
+            if index > 0 && chromium {
+                Thread.sleep(forTimeInterval: 0.025)
+                try Task.checkCancellation()
+            }
+            guard let hit = atPoint(point, systemWide: true), hit.element == target.element,
+                  hit.label.frame == frame, hit.label.name == target.label.name, hit.label.role == target.label.role,
+                  target.label.web?.url == nil || hit.url == target.label.web?.url,
+                  try windowIdentity() == window else { continue }
+            try validate(hit.label)
+            return try pressVerified(hit)
+        }
+        throw ControlError("The target moved or is covered. Try again.")
+    }
+
     @discardableResult
     func click(_ name: String, reply: ClickChoices.Reply? = nil, after previous: ClickAnchor? = nil,
                validate: (ControlLabel) throws -> Void = { _ in }) throws -> ClickAnchor {
         func pointer() -> AXUIElement? {
             CGEvent(source: nil).flatMap { atPoint($0.location, systemWide: true)?.element }
+        }
+        if reply == nil, let author = AuthorLookup(name) {
+            let state = try scan(in: windowIdentity(), linksOnly: true, author: author)
+            guard state.complete, let target = state.targets.first else { throw ControlError("Couldn’t check all visible bylines. Try the grid.") }
+            let anchor = ClickAnchor(target.label, target.element, in: state)
+            try clickVisible(target, inside: .infinite, window: state.window, validate: validate)
+            return anchor
         }
         if let spatial = SpatialClick(name), reply == nil {
             let state = try scan(in: windowIdentity(), useCache: false)
@@ -523,8 +686,15 @@ struct MacControls {
 
     /// Count anchors in the visible document, never toolbar controls. Use a fresh
     /// scan for positional requests because a scroll can change the ordinal.
-    func clickLink(_ position: Int, all: Bool, visible: Bool = false, section: String? = nil) throws {
+    @discardableResult func clickLink(_ position: Int, all: Bool, visible: Bool = false, section: String? = nil) throws -> URL? {
         let window = try windowIdentity()
+        let target = try rankedLink(position, all: all, visible: visible, section: section, in: window)
+        try pressLink(target, in: window)
+        return target.label.web?.url
+    }
+
+    private func rankedLink(_ position: Int, all: Bool, visible: Bool, section: String?,
+                            in window: WindowIdentity) throws -> LinkTarget {
         let result = try scan(in: window, linksOnly: true, section: section)
         guard result.complete else {
             if section != nil { throw ControlError("I couldn’t verify the whole section. Bring its heading and stories into view.") }
@@ -543,19 +713,19 @@ struct MacControls {
             guard position > 0, position <= ordered.count else {
                 throw ControlError("I found \(ordered.count) visible headlines in “\(section)”.")
             }
-            return try pressLink(ordered[position - 1], in: window)
+            return ordered[position - 1]
         }
         let ordered = targets.filter { all || $0.label.web?.excluded == false }.sorted(by: Self.pageOrder)
         if !all && result.numbered.detected,
            let (index, marker) = try result.numbered.match(position, visible: visible, links: ordered.map(\.label)) {
             try marker.verify()
-            return try pressLink(ordered[index], in: window)
+            return ordered[index]
         }
         let candidates = all ? ordered : try mainLinks(targets.filter { $0.label.web?.excluded == false })
         guard position > 0, position <= candidates.count else {
             throw ControlError("Found \(candidates.count) visible \(all ? "page" : "main") links. Scroll or say “show grid”.")
         }
-        try pressLink(candidates[position - 1], in: window)
+        return candidates[position - 1]
     }
 
     private typealias LinkTarget = (label: ControlLabel, element: AXUIElement)
@@ -663,6 +833,23 @@ struct MacControls {
             }
             return
         }
+        try postClick(at: linkPoint(element, label: label, url: url, in: window, point: point))
+    }
+
+    // Resolve a fresh link and check the topmost element before any alternative gesture.
+    func linkLocation(_ position: Int, all: Bool, visible: Bool, section: String?) throws -> (CGPoint, URL) {
+        guard browser else { throw ControlError("Focus a web browser first.") }
+        let window = try windowIdentity()
+        let target = try rankedLink(position, all: all, visible: visible, section: section, in: window)
+        guard let url = target.label.web?.url, ["http","https"].contains(url.scheme?.lowercased()),
+              url.host != nil, url.user == nil, url.password == nil else {
+            throw ControlError("Choose a visible web link with an address.")
+        }
+        return (try linkPoint(target.element, label: target.label, url: url, in: window, point: nil), url)
+    }
+
+    private func linkPoint(_ element: AXUIElement, label: ControlLabel, url: URL?,
+                           in window: WindowIdentity, point: CGPoint?) throws -> CGPoint {
         guard let frame = label.frame, !frame.isEmpty else { throw ControlError("The link has no visible position.") }
         // A wrapped link's bounding box includes the gaps between its lines.
         // Chromium can report the link at that midpoint but deliver the click
@@ -675,19 +862,19 @@ struct MacControls {
         for p in points {
             guard let hit = atPoint(p, systemWide: true), hit.element == element, hit.url == url,
                   hit.label.name == label.name, hit.label.frame == frame, try windowIdentity() == window else { continue }
-            return try postClick(at: p)
+            return p
         }
         throw ControlError("The link moved or is covered. Bring it into view and try again.")
     }
 
-    private func postClick(at point: CGPoint, count: Int = 1) throws {
+    func postClick(at point: CGPoint, count: Int = 1, right: Bool = false, flags: CGEventFlags = []) throws {
         try Task.checkCancellation()
         guard !IsSecureEventInputEnabled(),
-              let down = CGEvent(mouseEventSource: nil, mouseType: .leftMouseDown, mouseCursorPosition: point, mouseButton: .left),
-              let up = CGEvent(mouseEventSource: nil, mouseType: .leftMouseUp, mouseCursorPosition: point, mouseButton: .left)
+              let down = CGEvent(mouseEventSource: nil, mouseType: right ? .rightMouseDown : .leftMouseDown, mouseCursorPosition: point, mouseButton: right ? .right : .left),
+              let up = CGEvent(mouseEventSource: nil, mouseType: right ? .rightMouseUp : .leftMouseUp, mouseCursorPosition: point, mouseButton: right ? .right : .left)
         else { throw ControlError("Can’t click safely right now.") }
         for event in [down, up] {
-            event.flags = []
+            event.flags = flags
             event.setIntegerValueField(.mouseEventClickState, value: Int64(count))
             event.setIntegerValueField(.eventSourceUserData, value: 0x53414C59)
             event.post(tap: .cghidEventTap)
@@ -713,7 +900,22 @@ struct MacControls {
         let request = ClickRequest(name)
         // A dialog may have appeared since a partial transcript prefetched the page.
         let dialogAction = ["cancel", "close", "ok", "continue", "save", "dismiss"].contains(name.lowercased())
-        let result = try scan(in: window, useCache: !request.scoped && (!dialogAction || cached?.panels[.dialog] != nil))
+        var result = try scan(in: window, useCache: !request.scoped && (!dialogAction || cached?.panels[.dialog] != nil))
+        // A partial transcript can precede a redraw, overlay or replaced control.
+        // Refresh before dispatch only. Never repeat a possibly delivered action.
+        if result.prefetched {
+            let candidates = result.targets.filter { !fieldOnly || !browser || $0.label.onPage }
+            let match = try? ControlLabel.index(of: name, among: candidates.map(\.label), fieldOnly: fieldOnly)
+            let current = match.map { candidates[$0] }
+            if !result.complete || !result.panels.isEmpty || current.map({ candidate in
+                guard let frame = candidate.label.frame, !frame.isEmpty,
+                      let hit = atPoint(CGPoint(x: frame.midX, y: frame.midY),
+                                        fieldOnly: candidate.label.role == "field", systemWide: true) else { return false }
+                return hit.element == candidate.element && hit.label.frame == frame && hit.label.name == candidate.label.name
+            }) != true {
+                result = try scan(in: window, useCache: false)
+            }
+        }
         if !fieldOnly, !result.icons.isEmpty, let lookup = IconLookup(request, state: result) {
             throw lookup
         }
@@ -735,6 +937,10 @@ struct MacControls {
         try validate(label)
         let anchor = ClickAnchor(label, element, in: result)
 
+        if !fieldOnly, label.web?.logo != nil, ControlLabel.logoRequest(name) != nil {
+            try clickVisible(targets[index], inside: .infinite, window: window, validate: validate)
+            return anchor
+        }
         if browser, !fieldOnly, label.onPage, ControlLabel.isDisclosure(ControlLabel.requestedLabel(name)) {
             guard ["button", "link"].contains(label.role) else { throw ControlError("That caption isn’t a button or link.") }
             guard result.complete, let frame = label.frame,
@@ -864,10 +1070,7 @@ struct MacControls {
             return try activateLink(element, label: label, url: label.web?.url ?? Node(element)?.url, in: window)
         }
         if label.role != "field" {
-            guard AXUIElementPerformAction(element, "AXPress" as CFString) == .success else {
-                throw ControlError("Could not confirm the click. Check the app before trying again.")
-            }
-            return
+            return try pressOnce(element, label: label)
         }
         if asElement(app.read("AXFocusedUIElement")) != element {
             try Task.checkCancellation()
@@ -911,7 +1114,8 @@ struct MacControls {
     }
 
     func scan(in window: WindowIdentity, linksOnly: Bool = false, planning: Bool = false, useCache: Bool = true,
-              section: String? = nil) throws -> ControlSnapshot {
+              section: String? = nil, budget: TimeInterval = 1.2, author: AuthorLookup? = nil) throws -> ControlSnapshot {
+        var author = author
         if useCache, !planning, !linksOnly, let cached, !cached.forPlanning, cached.window == window, ContinuousClock.now - cached.created < .milliseconds(1200) {
             return cached
         }
@@ -928,7 +1132,7 @@ struct MacControls {
         var numbered = NumberedLinks()
         var headings = [SectionHeading]()
         if linksOnly { numbered.beginPage(window.document.flatMap(URL.init(string:))) }
-        let deadline = ProcessInfo.processInfo.systemUptime + 1.2
+        let deadline = ProcessInfo.processInfo.systemUptime + budget
         while let (element, bounds, parent, inherited) = pending.popLast() {
             try Task.checkCancellation()
             guard seen.count < 2000, ProcessInfo.processInfo.systemUptime < deadline else {
@@ -955,6 +1159,7 @@ struct MacControls {
                     context = WebContext(techmeme: Self.isTechmeme(host) || (host == nil && window.title?.hasPrefix("Techmeme") == true))
                 }
                 context?.visit(node, id: seen.count)
+                if let context { author?.observe(node, element: element, context: context, bounds: bounds) }
                 if let section, context != nil {
                     if node.rawRole == "AXGroup" { context?.sectionPath.append(seen.count) }
                     if node.rawRole == "AXHeading" || node.subrole == "AXLandmarkRegion",
@@ -1006,7 +1211,17 @@ struct MacControls {
                     label.onPage = context != nil
                     label.region = region
                     label.web = context
-                    if planning && label.role == "link" { label.web?.url = node.url }
+                    if label.role == "link", context?.nested == false, let url = node.url {
+                        if planning { label.web?.url = url }
+                        let header = region == .header || context?.navigation == true
+                        if header || label.name.localizedCaseInsensitiveContains("home") ||
+                            label.name.localizedCaseInsensitiveContains("logo") {
+                            if let brand = ControlLabel.logoBrand(label.name, url: url, header: header) {
+                                label.web?.logo = brand
+                                label.web?.url = url
+                            }
+                        }
+                    }
                     targets.append((label, element))
                 } else if !planning, context?.nested != true, node.unnamedButton,
                           let frame = node.frame, bounds.contains(frame) {
@@ -1032,6 +1247,10 @@ struct MacControls {
             }
             guard !clip.isEmpty else { continue }
             pending.append(contentsOf: node.children.reversed().map { ($0, clip, context, region) })
+        }
+        if let author {
+            let index = try author.select(targets.map { $0.0 })
+            targets = [targets[index]]
         }
         if let section { targets = try SectionHeading.links(targets, under: section, headings: headings) }
         return ControlSnapshot(window: window, targets: targets, complete: true, page: page, pageURL: pageURL, excerpts: excerpts, panels: panels, icons: icons, numbered: numbered)
@@ -1134,7 +1353,7 @@ struct Node {
         return label == nil
     }
 
-    private var names: [String] {
+    fileprivate var names: [String] {
         var names = [values["AXTitle"], values["AXDescription"]].compactMap { $0 as? String }
         if let title = asElement(values["AXTitleUIElement"]), title.read("AXRole") as? String == "AXStaticText",
            let text = title.read("AXValue") as? String { names.append(text) }
@@ -1148,7 +1367,7 @@ struct Node {
         if let placeholder = values["AXPlaceholderValue"] as? String { names.append(placeholder) }
         if role == "button", let help = values["AXHelp"] as? String, !help.isEmpty, help.count <= 100,
            !names.contains(help) { names.append(help) }
-        if rawRole == "AXButton", names.allSatisfy(\.isEmpty), children.count == 1,
+        if (rawRole == "AXButton" || rawRole == "AXLink"), names.allSatisfy(\.isEmpty), children.count == 1,
            let image = children.first, image.read("AXRole") as? String == "AXImage" {
             for key in ["AXDescription", "AXTitle", "AXHelp"] {
                 if let description = image.read(key) as? String, !description.isEmpty, description.count <= 100 {
@@ -1291,6 +1510,15 @@ extension MacControls {
 }
 
 struct VisibleControl: @unchecked Sendable {
+    func matchesCurrentCaption(_ requested: String) -> Bool {
+        guard let brand = ControlLabel.logoRequest(requested) else {
+            return ControlLabel.navigationMatch(label.name, requested: requested)
+        }
+        guard label.role == "link", let url, ["http","https"].contains(url.scheme?.lowercased() ?? ""),
+              let current = ControlLabel.logoBrand(label.name, url: url, header: true) else { return false }
+        return !brand.isEmpty && (brand == current || "the" + brand == current)
+    }
+
     let label: ControlLabel
     let element: AXUIElement
     var line: CGRect
@@ -1390,13 +1618,15 @@ extension MacControls {
         var results = [VisibleControl]()
         let requested = name.map(ControlLabel.requestedLabel)
         let exact = requested.map { label in lines.filter { ControlLabel.printedMatch($0.text, requested: label) } } ?? []
-        if let requested, ControlLabel.isDisclosure(requested), exact.isEmpty { return [] }
+        if let requested, (ControlLabel.isDisclosure(requested) || ControlLabel.logoRequest(requested) != nil),
+           exact.isEmpty { return [] }
         for (_, line) in (exact.isEmpty ? lines : exact).prefix(150) {
             let point = CGPoint(x: line.midX, y: line.midY)
             try Task.checkCancellation()
             guard var hit = atPoint(point, printed: exact.isEmpty ? nil : requested), !seen.contains(hit.element) else { continue }
             if let requested {
-                let native = ControlLabel.navigationMatch(hit.label.name, requested: requested)
+                let native = hit.matchesCurrentCaption(requested)
+                if ControlLabel.logoRequest(requested) != nil && !native { continue }
                 guard native || (!exact.isEmpty && hit.label.frame?.insetBy(dx: -4, dy: -4).contains(line) == true) else { continue }
             } else {
                 guard hit.label.role == "link", let url = hit.url, ["http","https"].contains(url.scheme?.lowercased() ?? "") else { continue }
@@ -1446,9 +1676,24 @@ extension MacControls {
             guard try windowIdentity() == window else { throw ControlError("The active window changed.") }
             return try postClick(at: selected.point)
         }
+        try pressOnce(live.element, label: live.label)
+    }
+
+    // AXPress success acknowledges delivery. When macOS exposes binary state,
+    // wait for the transition without ever sending a second press.
+    private func pressOnce(_ element: AXUIElement, label: ControlLabel) throws {
+        let toggle = label.role == "switch" || label.role == "checkbox"
+        let before = toggle ? element.read("AXValue") as? NSNumber : nil
         try Task.checkCancellation()
-        guard AXUIElementPerformAction(live.element, "AXPress" as CFString) == .success else {
+        guard AXUIElementPerformAction(element, "AXPress" as CFString) == .success else {
             throw ControlError("Couldn’t confirm the click. Check the page before retrying.")
+        }
+        if let before, [0, 1].contains(before.intValue) {
+            guard try awaitChange(timeout: 0.35, {
+                (element.read("AXValue") as? NSNumber)?.intValue == 1 - before.intValue
+            }) else {
+                throw ControlError("Pressed once but couldn’t verify the state changed. Check the control.")
+            }
         }
     }
 
@@ -1512,6 +1757,41 @@ extension MacControls {
         return nil
     }
 
+    func findInPage(_ text: String, sendKey: (String) throws -> Void) throws {
+        guard browser, !IsSecureEventInputEnabled() else { throw ControlError("Focus a browser window first.") }
+        let window = try windowIdentity()
+        try enablePageAccess()
+        try sendKey("command f")
+        func findBox() -> AXUIElement? {
+            guard let field = asElement(app.read("AXFocusedUIElement")), let node = Node(field),
+                  node.allowed, node.role == "field", !isWebElement(field),
+                  node.label?.isAddressBar != true,
+                  let owner = asElement(field.read("AXWindow")) else { return nil }
+            let named = node.names.contains { $0.caseInsensitiveCompare("find") == .orderedSame }
+            if owner == window.element {
+                return named || node.subrole == "AXSearchField" || node.rawRole == "AXSearchField" ? field : nil
+            }
+            // Chromium presents Find in a separate floating AXWindow over the page.
+            guard chromium, named, let bounds = Node(window.element)?.frame, let box = node.frame,
+                  bounds.contains(box), box.midY < bounds.midY else { return nil }
+            var ancestor = asElement(field.read("AXParent"))
+            for _ in 0..<12 {
+                guard let item = ancestor else { return nil }
+                if item == owner { return field }
+                guard item.read("AXRole") as? String == "AXGroup" else { return nil }
+                ancestor = asElement(item.read("AXParent"))
+            }
+            return nil
+        }
+        guard try awaitChange(timeout: 0.45, { findBox() != nil }), let field = findBox(),
+              try windowIdentity() == window, !IsSecureEventInputEnabled(),
+              AXUIElementSetAttributeValue(field, "AXValue" as CFString, text as CFString) == .success,
+              try awaitChange({ field.read("AXValue") as? String == text }),
+              findBox() == field, try windowIdentity() == window else {
+            throw ControlError("Couldn’t verify the browser’s Find box. No page form was submitted.")
+        }
+    }
+
     func search(_ query: String, sendKey: (String) throws -> Void) throws {
         guard browser, !IsSecureEventInputEnabled(), !query.trimmingCharacters(in: .whitespaces).isEmpty,
               query.utf8.count <= 4096, query.rangeOfCharacter(from: .controlCharacters) == nil,
@@ -1526,6 +1806,12 @@ extension MacControls {
             guard let encoded = url?.string else { throw ControlError("Couldn’t encode the search terms.") }
             entry = encoded.replacingOccurrences(of: "+", with: "%2B")
         }
+        try updateAddress(submit: true, sendKey: sendKey) { _ in entry }
+    }
+
+    func updateAddress(submit: Bool, sendKey: (String) throws -> Void,
+                       transform: (String) throws -> String) throws {
+        guard browser, !IsSecureEventInputEnabled() else { throw ControlError("Focus a browser window first.") }
         let window = try windowIdentity()
         try enablePageAccess()
         var field = addressBar(in: window)
@@ -1540,13 +1826,20 @@ extension MacControls {
               asElement(app.read("AXFocusedUIElement")) == field else {
             throw ControlError("Couldn’t verify the browser address bar. Focus it and try again.")
         }
-        guard AXUIElementSetAttributeValue(field, "AXValue" as CFString, entry as CFString) == .success,
+        let original = field.read("AXValue") as? String ?? ""
+        // Repeating an edit with “and press Enter” may find its result already in
+        // the toolbar. Accept only an exact match against the loaded document.
+        let alreadyEdited = window.document.flatMap { try? transform($0) } == original
+        let entry = alreadyEdited ? original : try transform(original)
+        guard try windowIdentity() == window, addressBar(in: window) == field,
+              (field.read("AXValue") as? String ?? "") == original, !IsSecureEventInputEnabled(),
+              original == entry || AXUIElementSetAttributeValue(field, "AXValue" as CFString, entry as CFString) == .success,
               try awaitChange({ field.read("AXValue") as? String == entry }),
               try windowIdentity() == window, addressBar(in: window) == field,
               field.read("AXValue") as? String == entry, !IsSecureEventInputEnabled() else {
-            throw ControlError("The address bar or its text changed. Search wasn’t submitted.")
+            throw ControlError("The address bar or its text changed. Nothing was submitted.")
         }
-        try sendKey("return")
+        if submit { try sendKey("return") }
     }
 
     func searchReady(_ query: String) throws -> Bool {
@@ -1602,12 +1895,21 @@ struct InputDestination: @unchecked Sendable {
     let window: WindowIdentity
     fileprivate let element: AXUIElement
     let name: String
+    fileprivate let requiresPage: Bool
 }
 
 extension MacControls {
     func prepareInput(named name: String?, point: CGPoint?, preferred: String? = nil) throws -> InputDestination {
         let window = try windowIdentity()
         guard !IsSecureEventInputEnabled() else { throw ControlError("Secure input is on.") }
+        // Keep the caret and selection intact. An explicitly focused browser
+        // address bar is valid for ordinary text, never for inferred profile data.
+        if name == nil, preferred == nil, let focused = asElement(app.read("AXFocusedUIElement")),
+           let node = Node(focused), node.role == "field" {
+            guard node.allowed else { throw ControlError("This field is protected or read-only.") }
+            return InputDestination(window: window, element: focused, name: node.label?.name ?? "Text field",
+                                    requiresPage: browser && isWebElement(focused))
+        }
         try enablePageAccess()
         let field: AXUIElement
         if let name {
@@ -1640,14 +1942,14 @@ extension MacControls {
         guard try windowIdentity() == window, asElement(app.read("AXFocusedUIElement")) == field,
               let label = Node(field)?.label, label.role == "field",
               !browser || isWebElement(field) else { throw ControlError("Couldn’t verify the input box.") }
-        return InputDestination(window: window, element: field, name: label.name)
+        return InputDestination(window: window, element: field, name: label.name, requiresPage: browser)
     }
 
     func verifyInput(_ destination: InputDestination) throws {
         guard try windowIdentity() == destination.window, !IsSecureEventInputEnabled(),
               asElement(app.read("AXFocusedUIElement")) == destination.element,
               let node = Node(destination.element), node.role == "field", node.allowed,
-              !browser || isWebElement(destination.element) else {
+              !destination.requiresPage || isWebElement(destination.element) else {
             throw ControlError("The input box changed. Stopped dictation.")
         }
     }
@@ -1680,17 +1982,23 @@ extension MacControls {
         let window = try windowIdentity()
         try enablePageAccess()
         if try targetsEditor(pageOnly: pageOnly) { return try selectText("", paragraph: index) }
-        let block = try paragraphBlock(index, in: window, revealFirst: index == 1)
+        let block = try paragraphBlock(index, in: window, reveal: index > 0)
         try highlight(block, in: window, extend: extend)
     }
 
     func selectText(_ request: String, paragraph: Int? = nil) throws {
+        try enablePageAccess()
+        if let span = TextSpan(request), browser, try !targetsEditor(pageOnly: span.pageOnly) {
+            return try selectPageSpan(span, in: windowIdentity())
+        }
+        _ = try editorSelection(request, paragraph: paragraph)
+    }
+
+    func editorSelection(_ request: String, paragraph: Int? = nil,
+                         locate: ((String) throws -> NSRange)? = nil) throws -> (AXUIElement, String, NSRange) {
         let window = try windowIdentity()
         try enablePageAccess()
         let span = TextSpan(request)
-        if let span, browser, try !targetsEditor(pageOnly: span.pageOnly) {
-            return try selectPageSpan(span, in: window)
-        }
         try checkTypingTarget()
         guard let field = asElement(app.read("AXFocusedUIElement")), Node(field)?.allowed == true,
               let text = field.read("AXValue") as? String, !text.isEmpty, text.utf8.count <= 1_000_000 else {
@@ -1706,7 +2014,12 @@ extension MacControls {
         let original = selection()
         let scope = try (paragraph ?? span?.paragraph).map { try Self.paragraphRange($0, in: text) }
         let range: NSRange
-        if let span {
+        if let locate {
+            guard original != nil, Node(field)?.label?.isAddressBar != true else {
+                throw ControlError("Focus an editable field or name the address bar explicitly.")
+            }
+            range = try locate(text)
+        } else if let span {
             guard let match = try span.range(in: text, scope: scope) else {
                 throw ControlError("I couldn’t find that range in the editor.")
             }
@@ -1725,6 +2038,11 @@ extension MacControls {
               try awaitChange({ selection() == range }), asElement(app.read("AXFocusedUIElement")) == field else {
             throw ControlError("This app didn’t confirm the selection. Try “select all” or a keyboard shortcut.")
         }
+        guard try windowIdentity() == window, try checkTypingTarget() == field,
+              field.read("AXValue") as? String == text, selection() == range else {
+            throw ControlError("The selection changed. Try again.")
+        }
+        return (field, text, range)
     }
 
     private static func paragraphRange(_ index: Int, in text: String) throws -> NSRange {
@@ -1794,6 +2112,7 @@ extension MacControls {
         var linkOnly: Bool
         var runs: [(element: AXUIElement, text: String)]
         var text: String { MacControls.normalize(runs.map(\.text).joined(separator: " ")) }
+        var belowFold: Bool { frame.minY >= viewport.maxY - 1 }
 
         func containsText(_ value: String) -> Bool {
             let content = MacControls.normalize(value)
@@ -1828,7 +2147,8 @@ extension MacControls {
     }
 
     // Match semantic CSS tokens, including generated CSS module suffixes.
-    private static let paragraphExclusions = #/(?i)(?:^|[-_])(?:byline|author|dateline|timestamp|meta(?:data)?|breadcrumbs?|sidebar|side-bar|(?:fig(?:ure)?|image|photo)?caption|ad|advertisement|sponsored|pagination|cookie-banner|related-stories|standfirst|subheadline|subhead|dek|article-?summary)(?:[-_]|$)/#
+    private static let paragraphExclusions = #/(?i)(?:^|[-_])(?:byline|author|dateline|timestamp|meta(?:data)?|breadcrumbs?|sidebar|side-bar|(?:fig(?:ure)?|image|photo)?caption|(?:photo|image|video)[-_]?credit|player|track-title|ad|advertisement|sponsored|pagination|cookie-banner|related-stories|subhead|article-?summary)(?:[-_]|$)/#
+    private static let articleIntro = #/(?i)(?:^|[-_])(?:standfirst|subheadline|dek|deck)(?:[-_]|$)/#
     private static let articleBody = #/(?i)(?:^|[-_])(?:article|story|post|entry)[-_]?(?:body|content|text)(?:[-_]|$)/#
     private static let attribution = #/^(?:[Bb]y (?:[a-z]+ ){0,3}\p{Lu}|(?:Posted|Published|Updated|Last updated) (?:on |at |\d|[A-Z]))/#
 
@@ -1848,20 +2168,50 @@ extension MacControls {
     }
 
     /// Use the same visible text runs for both copying and selecting a paragraph.
-    private func paragraphBlock(_ index: Int, in window: WindowIdentity, revealFirst: Bool = false) throws -> ParagraphBlock {
-        let sorted = try pageBlocks(in: window, revealFirst: revealFirst)
+    private func paragraphBlock(_ index: Int, in window: WindowIdentity, reveal: Bool = false) throws -> ParagraphBlock {
+        let sorted = try pageBlocks(in: window, includeBelow: reveal)
         let offset = index == -1 ? sorted.count - 1 : index - 1
         guard sorted.indices.contains(offset) else {
             throw ControlError("No matching visible paragraph. Scroll the article into view or select text and say “copy”.")
         }
-        let block = sorted[offset]
+        var block = sorted[offset]
+        if block.belowFold {
+            // The visible ordinal changes as we scroll. Rebind by the original
+            // text element on the same page, never by its new screen position.
+            let anchor = block.runs[0].element
+            guard reveal, !block.linkOnly, try revealParagraph(block, in: window),
+                  let live = try pageBlocks(in: window).first(where: {
+                      $0.page == block.page && $0.runs.first?.element == anchor && $0.text == block.text
+                  }) else { throw ControlError("I couldn’t verify that paragraph after scrolling. Bring it into view and try again.") }
+            block = live
+        }
         guard try windowIdentity() == window, Node(block.runs[0].element)?.frame == block.frame, !IsSecureEventInputEnabled() else {
             throw ControlError("The page moved. Ask again for the current paragraph.")
         }
         return block
     }
 
-    private func pageBlocks(in window: WindowIdentity, revealFirst: Bool = false) throws -> [ParagraphBlock] {
+    private func revealParagraph(_ block: ParagraphBlock, in window: WindowIdentity) throws -> Bool {
+        let anchor = block.runs[0].element
+        var lastFrame = block.frame
+        var stationary = ContinuousClock.now
+        // Chromium can acknowledge a scroll while its text node is still
+        // clamped. Try the containing paragraph once if the text never moved.
+        for element in [anchor, block.group].compactMap({ $0 }) {
+            guard try windowIdentity() == window, !IsSecureEventInputEnabled(),
+                  Node(anchor)?.frame == block.frame else { return false }
+            guard AXUIElementPerformAction(element, "AXScrollToVisible" as CFString) == .success else { continue }
+            if try awaitChange(timeout: 0.28, {
+                guard let frame = Node(anchor)?.frame else { return false }
+                if frame != lastFrame { lastFrame = frame; stationary = .now }
+                return block.viewport.intersection(frame).height > 5 &&
+                    ContinuousClock.now - stationary >= .milliseconds(45)
+            }) { return try windowIdentity() == window }
+        }
+        return false
+    }
+
+    private func pageBlocks(in window: WindowIdentity, includeBelow: Bool = false) throws -> [ParagraphBlock] {
         try enablePageAccess()
         guard !IsSecureEventInputEnabled() else { throw ControlError("Secure input is on.") }
         var blocks = [ParagraphBlock]()
@@ -1871,8 +2221,7 @@ extension MacControls {
         var sawPage = false
         var headline: (index: Int, confirmed: Bool)?
         var digestStyle: (depth: Int, classes: [String])?
-        var below = [(element: AXUIElement, rank: Int)]()
-        var belowBudget = revealFirst ? 96 : 0
+        var belowBudget = includeBelow ? 128 : 0
         func visit(_ element: AXUIElement, clip: CGRect, web: AXUIElement?, priority: Int,
                    group: AXUIElement?, depth: Int, inLink: Bool = false) throws {
             try Task.checkCancellation()
@@ -1906,6 +2255,12 @@ extension MacControls {
                 } else if !frame.intersects(clip) || frame.maxY <= clip.minY + 1 { return }
                 if page || node.rawRole == "AXScrollArea" { bounds = clip.intersection(frame) }
             }
+            // A publisher's standfirst marks the end of the header, including
+            // unlabelled photo credits, author details and embedded media.
+            if node.classes.contains(where: { $0.contains(Self.articleIntro) }) {
+                if rank == 2, node.rawRole == "AXHeading" { headline = (blocks.count, true) }
+                return
+            }
             if node.rawRole == "AXHeading" {
                 if !offscreen, rank == 2, headline == nil {
                     let level = element.read("AXValue") as? Int
@@ -1930,10 +2285,8 @@ extension MacControls {
                       let raw = (element.read("AXValue") ?? element.read("AXTitle")) as? String,
                       raw.utf8.count <= 64_000, !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
                 if offscreen {
-                    if rank > 0, rank < 4, raw.count >= 32, !raw.contains(Self.attribution) { below.append((element, rank)) }
-                    return
-                }
-                guard frame.intersection(bounds).height > 2, frame.intersection(bounds).width > 1 else { return }
+                    guard (1...3).contains(rank), group != nil else { return }
+                } else if frame.intersection(bounds).height <= 2 || frame.intersection(bounds).width <= 1 { return }
                 // Some browsers expose several paragraphs under one generic group.
                 if let last = blocks.last, last.page == inPage, group != nil, last.group == group, last.priority == rank,
                    frame.minY <= last.lastFrame.maxY + 4, frame.minY >= last.lastFrame.minY - 4 {
@@ -1973,28 +2326,17 @@ extension MacControls {
             headline = nil
             digestStyle = nil
             try visit(window.element, clip: clip, web: nil, priority: 0, group: nil, depth: 0)
-            if !blocks.isEmpty || !below.isEmpty || !chromium || (sawPage && ContinuousClock.now - start >= .milliseconds(160))
+            if !blocks.isEmpty || !chromium || (sawPage && ContinuousClock.now - start >= .milliseconds(160))
                 || ContinuousClock.now + .milliseconds(80) >= deadline { break }
             Thread.sleep(forTimeInterval: 0.04)
             guard try windowIdentity() == window else { throw ControlError("The active page changed.") }
         } while true
         let candidates = blocks.filter(\.isBodyText)
         let best = candidates.map(\.priority).max()
-        if let rank = below.map(\.rank).max(), rank > (best ?? -1),
-           let next = below.first(where: { $0.rank == rank }), try windowIdentity() == window, !IsSecureEventInputEnabled(),
-           AXUIElementPerformAction(next.element, "AXScrollToVisible" as CFString) == .success {
-            guard try awaitChange(timeout: 0.35, {
-                guard let frame = Node(next.element)?.frame else { return false }
-                return frame.height > 2 && clip.intersects(frame)
-            }), try windowIdentity() == window else { throw ControlError("The article moved. Try again.") }
-            let live = try paragraphBlock(1, in: window)
-            guard live.runs.contains(where: { $0.element == next.element }) else {
-                throw ControlError("The article changed as it scrolled. Try again.")
-            }
-            return [live]
-        }
         return candidates.filter { $0.priority == best }.sorted {
-            $0.frame.minY == $1.frame.minY ? $0.frame.minX < $1.frame.minX : $0.frame.minY < $1.frame.minY
+            // Clamped frames share a Y coordinate. Keep document order below the fold.
+            if $0.belowFold || $1.belowFold { return !$0.belowFold }
+            return $0.frame.minY == $1.frame.minY ? $0.frame.minX < $1.frame.minX : $0.frame.minY < $1.frame.minY
         }
     }
 }
@@ -2043,7 +2385,8 @@ extension MacControls {
             }
         }
         guard let (point, element) = plainTextPoint(block), try windowIdentity() == window, !IsSecureEventInputEnabled(),
-              Node(firstRun)?.frame == block.frame, hitText(element, at: point) else {
+              Node(firstRun)?.frame == block.frame, hitText(element, at: point),
+              plainRun(element, in: page) else {
             throw ControlError("Couldn’t safely highlight this paragraph. Try copying it instead.")
         }
         // Chromium honors clickState directly. Avoid firing extra single and
@@ -2057,7 +2400,9 @@ extension MacControls {
         var previous = ""
         for _ in 0..<min(block.runs.count, 12) {
             var current = ""
-            guard try awaitChange(timeout: 0.24, {
+            // A newly revealed article may publish its selection marker late.
+            // Poll for confirmation without repeating the selection gesture.
+            guard try awaitChange(timeout: chromium && previous.isEmpty ? 0.75 : 0.24, {
                 current = selection() ?? ""
                 return !current.isEmpty && current != previous
             }), try windowIdentity() == window else { break }
@@ -2078,7 +2423,7 @@ extension MacControls {
     private func selectPageSpan(_ span: TextSpan, in window: WindowIdentity) throws {
         let blocks: [ParagraphBlock]
         if let index = span.paragraph {
-            blocks = [try paragraphBlock(index, in: window, revealFirst: index == 1)]
+            blocks = [try paragraphBlock(index, in: window, reveal: index > 0)]
         } else {
             let visible = try pageBlocks(in: window)
             blocks = span.endpoints == nil ? Array(visible.prefix(1)) : visible
@@ -2189,19 +2534,32 @@ extension MacControls {
     }
 
     private func plainRun(_ element: AXUIElement, in page: AXUIElement) -> Bool {
-        var ancestor = asElement(element.read("AXParent"))
-        for _ in 0..<16 {
+        var ancestor: AXUIElement? = element
+        var passedArticle = false
+        for _ in 0..<24 {
             guard let current = ancestor, current != page, let node = Node(current),
                   node.role == nil, node.allowed else { break }
             var actions: CFArray?
-            if AXUIElementCopyActionNames(current, &actions) == .success,
-               (actions as? [String])?.contains("AXPress") == true { break }
+            let result = AXUIElementCopyActionNames(current, &actions)
+            // Never treat an incomplete Chromium response as proof of plain text.
+            if chromium && (result != .success || actions == nil) { return false }
+            if result == .success, (actions as? [String])?.contains("AXPress") == true {
+                // A delegated page listener can give every outer wrapper AXPress.
+                // Only ignore an anonymous viewport-sized shell *outside* the
+                // article. Links, buttons and clickable text groups still fail.
+                guard passedArticle, node.rawRole == "AXGroup", node.subrole.isEmpty, node.url == nil,
+                      ["AXTitle","AXDescription","AXHelp"].allSatisfy({ (current.read($0) as? String ?? "").isEmpty }),
+                      let frame = node.frame, let viewport = Node(page)?.frame,
+                      frame.insetBy(dx: -2, dy: -2).contains(viewport) else { return false }
+            }
+            if ["AXLandmarkMain", "AXDocumentArticle"].contains(node.subrole) { passedArticle = true }
             ancestor = asElement(current.read("AXParent"))
         }
         return ancestor == page
     }
 
     private func plainTextPoint(_ block: ParagraphBlock) -> (CGPoint, AXUIElement)? {
+        let deadline = ContinuousClock.now + .milliseconds(400)
         for (element, text) in block.runs.prefix(32) {
             guard let box = Node(element)?.frame, !text.allSatisfy(\.isWhitespace),
                   (element.read("AXValue") ?? element.read("AXTitle")) as? String == text else { continue }
@@ -2209,11 +2567,19 @@ extension MacControls {
             guard frame.width > 6, frame.height > 5 else { continue }
             guard plainRun(element, in: block.page) else { continue }
             let inset = min(9, frame.height / 2)
-            for y in [frame.minY + inset, frame.maxY - inset] {
-                let point = CGPoint(x: frame.minX + min(24, frame.width / 2), y: y)
-                // Chromium refreshes the hit-test cache asynchronously for overlapping inline runs.
-                if hitText(element, at: point) { return (point, element) }
-                Thread.sleep(forTimeInterval: 0.018)
+            let x = frame.minX + min(24, frame.width / 2)
+            let points = [CGPoint(x: x, y: frame.minY + inset),
+                          CGPoint(x: frame.midX, y: frame.minY + inset),
+                          CGPoint(x: frame.midX, y: frame.midY),
+                          CGPoint(x: x, y: frame.maxY - inset)]
+            for point in points {
+                guard !Task.isCancelled, ContinuousClock.now < deadline else { return nil }
+                // The first Chromium response can be only a geometric estimate,
+                // even when another element covers this part of the paragraph.
+                if chromium {
+                    _ = hitText(element, at: point)
+                    Thread.sleep(forTimeInterval: 0.018)
+                }
                 if hitText(element, at: point) { return (point, element) }
             }
         }

@@ -21,6 +21,10 @@ public struct GoalResult: Equatable, Sendable {
                            decide: (GoalRequest, Bool) async throws -> GoalStep,
                            perform: (GoalMove, Int) async throws -> GoalEffect) async throws -> GoalResult {
         guard !goal.isEmpty, goal.utf8.count <= 4096 else { throw SallyError("Try a shorter request.") }
+        let form = FormPreview(goal)
+        // Only check explicit trailing click instructions. Never treat quoted or
+        // dictated text as permission to press a control.
+        let finalClick = goal.firstMatch(of: #/(?i) (?:and(?: then)?|then) (?:please )?((?:click|tap) .+)$/#)
         var scene = initial
         var history = [String]()
         var dispatched = [(app: String, site: String, action: Action)]()
@@ -47,20 +51,55 @@ public struct GoalResult: Equatable, Sendable {
             if !completed.isEmpty, !available.contains(where: { $0.role == "field" }),
                scene.controls.filter({ $0.role == "field" }).count == completed.count,
                goal.contains(#/(?i)^(?:(?:can|could|would) you )?(?:please )?(?:fill|put|use|enter|set)\b/#),
-               !goal.contains(#/(?i)\b(then|open|show|preview|check|click|save|press|submit|send|search|switch|visit|go to)\b/#),
+               finalClick == nil, !goal.contains(#/(?i)\b(then|open|show|preview|check|click|save|press|submit|send|search|switch|visit|go to)\b/#),
                history.count == completed.count {
                 return GoalResult(message: "Verified \(completed.count) fields.", needsInput: false, actions: history.count)
             }
             let visible = GoalScene(app: scene.app, title: scene.title, site: scene.site, controls: available, text: scene.text)
             let request = GoalRequest(goal: goal, screen: visible, history: history, feedback: feedback, background: notes)
             if useImage { images += 1 }
-            let step = try await decide(request, useImage)
+            let step: GoalStep
+            if let form {
+                guard scene.app == initial.app, scene.site == initial.site else {
+                    throw SallyError("The form changed. Stopped before the next step.")
+                }
+                guard let next = form.step(in: visible, filled: !completed.isEmpty) else {
+                    if waits == 0 {
+                        waits += 1
+                        scene = try await refresh()
+                        continue
+                    }
+                    throw SallyError("I couldn’t verify a unique form field or Preview button.")
+                }
+                step = next
+            } else {
+                step = try await decide(request, useImage)
+            }
             try Task.checkCancellation()
             guard ContinuousClock.now < deadline else { break }
             useImage = false
             switch step.tool {
             case .ask, .done:
                 let text = String(step.value.trimmingCharacters(in: .whitespacesAndNewlines).prefix(600))
+                if step.tool == .done, !request.readOnly, let finalClick,
+                   !goal.contains(#/(?i)\b(type|write|dictate|say|search|called|named|without|not|never|don't|don’t)\b/#),
+                   let actions = Commands.parse(String(finalClick.1)), actions.count == 1,
+                   case .click(let requested) = actions[0] {
+                    let clicked = dispatched.compactMap { move -> String? in
+                        guard case .click(let name) = move.action else { return nil }
+                        return name
+                    }
+                    if clicked.isEmpty {
+                        try retry("The requested final click has not been observed. Recheck current controls or ask for clarification.")
+                        continue
+                    }
+                    // A different or ambiguous label isn't proof, but may have
+                    // effected the request. Never ask the model to retry it.
+                    if !clicked.contains(where: { $0.caseInsensitiveCompare(requested) == .orderedSame }) {
+                        return GoalResult(message: "I couldn’t verify the requested final click. Check the current screen.",
+                                          needsInput: true, actions: history.count)
+                    }
+                }
                 if step.tool == .done && !feedback.isEmpty {
                     try retry("The last step was not verified. Choose another route or ask the user.")
                     continue
@@ -109,6 +148,19 @@ public struct GoalResult: Equatable, Sendable {
                         let facts = scene.text.filter { $0.contains(where: \.isNumber) }.prefix(4)
                         if !facts.isEmpty { record += " · " + facts.joined(separator: " | ").prefix(300) }
                     }
+                    if let form, case .click = move.action {
+                        var observed = next
+                        for _ in 0..<4 where !form.appeared(from: scene, to: observed) {
+                            try await Task.sleep(for: .milliseconds(75))
+                            observed = try await refresh()
+                        }
+                        try Task.checkCancellation()
+                        guard observed.app == initial.app, observed.site == initial.site,
+                              form.appeared(from: scene, to: observed) else {
+                            throw SallyError("Clicked Preview once but couldn’t verify the preview.")
+                        }
+                        return GoalResult(message: "Field verified and preview opened.", needsInput: false, actions: history.count + 1)
+                    }
                     scene = next
                     feedback = ""
                     history.append(record)
@@ -120,5 +172,33 @@ public struct GoalResult: Equatable, Sendable {
             }
         }
         throw SallyError("Task timed out. Check the last change.")
+    }
+}
+
+// For an explicit field + preview request, both effects are required. IDs are
+// rebound on every observation and still pass through move(), review and AX.
+private struct FormPreview {
+    let field: String
+    let value: String
+
+    init?(_ goal: String) {
+        guard let parts = goal.wholeMatch(of: #/(?i)(?:(?:can|could|would) you )?(?:please )?put ([\p{L}\d .'-]{1,80}?) (?:as|in|into) (?:my |the )?([\p{L} ]{1,40}?)(?: field)?(?:,? and(?: then)?|,? then) (?:show(?: me)?|open|click(?: on)?) (?:the )?preview(?: button)?[.!?]?/#),
+              !parts.1.contains(#/(?i)\b(and|then|don't|not|never)\b/#),
+              !parts.2.contains(#/(?i)\b(and|then|not|never)\b/#) else { return nil }
+        field = parts.2.lowercased()
+        value = String(parts.1)
+    }
+
+    func step(in scene: GoalScene, filled: Bool) -> GoalStep? {
+        let options = scene.controls.filter {
+            $0.role == (filled ? "button" : "field") && $0.name.lowercased() == (filled ? "preview" : field)
+        }
+        guard options.count == 1 else { return nil }
+        return GoalStep(filled ? .click : .fill, id: options[0].id, value: filled ? "" : value)
+    }
+
+    func appeared(from before: GoalScene, to after: GoalScene) -> Bool {
+        let old = Set(before.text + [before.title])
+        return (after.text + [after.title]).contains { !old.contains($0) && $0.contains(#/(?i)\bpreview\b/#) }
     }
 }

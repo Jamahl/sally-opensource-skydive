@@ -32,13 +32,19 @@ public enum Action: Equatable, Sendable {
     case fieldReturn, findClick(String), form([ProfileKey]), setControl(String, Bool)
     case launch(String), visit(String), search(String), type(String), fill(String, String)
     case click(String), focus(String), shortcut(String), scroll(String)
+    case linkEffect(LinkEffect, Int, LinkOrder, String?)
+    case folder(UserFolder), findInPage(String)
+    case replaceText(TextReplacement)
+    case editAddress(AddressEdit)
     case browserVisit(String, String)
     case volume(VolumeChange), settings(SettingsPane), bluetooth(Bool)
     case webLink(Int, order: LinkOrder = .main)
     case sectionLink(Int, String)
+    case chromeTab(String, Int? = nil)
     case input(field: String?, value: String?)
     case cursorInfo, cursorLink
     case dismissNotification(String, id: String? = nil), readNotification(String), describeDisplay(String)
+    case cancelPrompt
     case dismissOverlay(String)
     case personal(ProfileKey, field: String?), playback(playing: Bool)
     case history(forward: Bool), focusWindow(String)
@@ -56,8 +62,16 @@ public enum Commands {
         case .form(let keys): return "Fill " + (keys.isEmpty ? "saved details" : keys.map(\.rawValue).joined(separator: ", "))
         case .setControl(let name, let on): return (on ? "Check " : "Uncheck ") + name
         case .launch(let app): return "Open \(app)"
+        case .chromeTab(let name, let number):
+            return "Find " + (number.map { "#\($0) " } ?? "") + name + " in open Chrome tabs"
         case .focusWindow("under the cursor"): return "Focus the window under the cursor"
         case .focusWindow(let name): return "Focus the \(name) window"
+        case .linkEffect(let effect, let position, let order, let section):
+            return effect.rawValue + " · " + order.rawValue + " link " + String(position) + (section.map { " in " + $0 } ?? "")
+        case .folder(let folder): return "Open " + folder.rawValue.capitalized + " folder"
+        case .findInPage(let text): return "Find “\(text)” on this page"
+        case .replaceText: return "Replace text in the focused field"
+        case .editAddress(let edit): return "Replace “\(edit.from)” with “\(edit.to)” in address bar" + (edit.submit ? " and load" : "")
         case .browserVisit(let url, let app): return "Visit \(url) in \(app)"
         case .visit(let url): return "Visit \(url)"
         case .type(let text): return "Type “\(text)”"
@@ -100,6 +114,7 @@ public enum Commands {
         case .grid(let command): return "Grid · \(command.capitalized)"
         case .stop: return "Stop listening"
         case .confirm: return "Confirm"
+        case .cancelPrompt: return "Press Cancel on the visible prompt"
         case .cancel: return "Cancel"
         case .help: return "Show commands"
         }

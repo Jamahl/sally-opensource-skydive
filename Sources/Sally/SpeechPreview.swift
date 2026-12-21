@@ -9,9 +9,20 @@ import SallyCore
     private var prediction: Task<Action?, Never>?
     private var discovery: Task<Void, Never>?
     private var planning: Bool?
+    private var owner: pid_t?
+
+    // Driven by Session's existing one-second heartbeat. Do not overlap scans
+    // or collect planning excerpts while idle. Drop unfinished background trees.
+    func prime(_ target: Target?) {
+        guard phrase.isEmpty else { return }
+        guard let target else { clear(); return }
+        if owner != target.pid { clear() }
+        discover(target, forPlanner: false, idle: true)
+    }
     private(set) var snapshot: ControlSnapshot?
 
     func update(_ text: String, target: Target, model: LocalModel) {
+        if owner != target.pid { clear() }
         guard text != phrase else { return }
         interpretation?.cancel()
         prediction?.cancel()
@@ -19,6 +30,13 @@ import SallyCore
         parsed = nil
         phrase = text
         guard text.utf8.count <= 256 else { clear(); return }
+        // Start accessibility requests in parallel with parsing the partial.
+        if planning == nil, text.contains(#/(?i)^(?:(?:can|could|would) you )?(?:please )?(?:click|tap|focus|fill|enter|type|the one)\b/#) {
+            discover(target, forPlanner: false)
+        }
+        if text.contains(#/(?i)^(?:(?:can|could|would) you )?(?:please )?(?:click|tap)\b/#) {
+            model.screen.prepareClick(pid: target.pid)
+        }
         interpretation = Task {
             let actions = await Self.parse(text)
             guard !Task.isCancelled else { return }
@@ -49,24 +67,39 @@ import SallyCore
 
     // Never block a final command on an unfinished scan. MacControls checks
     // freshness, window identity and the live element again before use.
-    private func discover(_ target: Target, forPlanner next: Bool?) {
-        guard next != planning else { return }
-        discovery?.cancel()
-        discovery = nil
-        snapshot = nil
-        planning = next
-        guard let next else { return }
-        discovery = Task {
-            let state = try? await Self.read(target, planning: next)
+    private func discover(_ target: Target, forPlanner next: Bool?, idle: Bool = false) {
+        owner = target.pid
+        if next != planning {
+            discovery?.cancel()
+            discovery = nil
+            snapshot = nil
+            planning = next
+        }
+        guard let next, discovery == nil else { return }
+        if let snapshot, ContinuousClock.now - snapshot.created < .milliseconds(next ? 250 : 500) { return }
+        discovery = Task(priority: idle ? .utility : .userInitiated) {
+            let state = try? await Self.read(target, planning: next, idle: idle)
             guard !Task.isCancelled else { return }
+            discovery = nil
             snapshot = state
+            // A short idle scan may have missed a complex page as speech began.
+            if idle, state == nil, !phrase.isEmpty { discover(target, forPlanner: false) }
         }
     }
 
-    private nonisolated static func read(_ target: Target, planning: Bool) async throws -> ControlSnapshot {
+    private nonisolated static func read(_ target: Target, planning: Bool, idle: Bool) async throws -> ControlSnapshot? {
         try Task.checkCancellation()
         let controls = MacControls(pid: target.pid)
-        return try planning ? controls.taskSnapshot(forPlanner: true) : controls.snapshot()
+        if planning { return try controls.taskSnapshot(forPlanner: true) }
+        var state = try controls.scan(in: controls.windowIdentity(), budget: idle ? 0.08 : 1.2)
+        if idle && !state.complete { return nil }
+        state.prefetched = true
+        return state
+    }
+
+    func snapshot(for target: Target?) -> ControlSnapshot? {
+        guard let target, owner == target.pid else { return nil }
+        return snapshot
     }
 
     func actions(for final: String) -> [Action]? { final == phrase ? parsed : nil }
@@ -88,5 +121,6 @@ import SallyCore
         parsed = nil
         snapshot = nil
         planning = nil
+        owner = nil
     }
 }

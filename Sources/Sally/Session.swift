@@ -9,6 +9,16 @@ enum Phase: Equatable {
     case message(String, String, Bool)
 }
 
+private extension Action {
+    var opensFinder: Bool {
+        switch self {
+        case .folder: true
+        case .launch(let name): name.lowercased() == "finder"
+        default: false
+        }
+    }
+}
+
 @MainActor final class Session: ObservableObject {
     let model = LocalModel()
     let grid = MouseGrid()
@@ -25,6 +35,8 @@ enum Phase: Equatable {
     var onPhase: (Phase) -> Void = { _ in }
     var onHelp: () -> Void = {}
     private let speech = SpeechEngine()
+    private let gemma = GemmaSpeech()
+    func waitForSpeechShutdown() async { await gemma.waitForShutdown() }
     private var preparingDictation = false
     private var work: Task<Void, Never>?
     // True during inference and observation. Native action sequences stay ordered.
@@ -40,6 +52,7 @@ enum Phase: Equatable {
     private let preview = SpeechPreview()
     private var spokenTarget: Target?
     private var lastBanner: (id: String, pid: pid_t, expires: ContinuousClock.Instant)?
+    private var tabChoices: ChromeTabs.Choices?
     private var choices: (items: ClickChoices, pid: pid_t)?
     private var lastClick: ClickAnchor?
     private var forgetClick: Task<Void, Never>?
@@ -78,7 +91,8 @@ enum Phase: Equatable {
         }
         speech.onCommand = { [weak self] text in
             guard let self, self.listening, self.phase != .typing else { return }
-            self.handleSpeech(text, final: true)
+            let command = self.gemma.finish(text)
+            self.handleSpeech(command, final: true)
         }
         speech.onError = { [weak self] error in
             self?.stop()
@@ -140,13 +154,29 @@ enum Phase: Equatable {
                 try await speech.start(vocabulary: triggers + apps)
                 try Task.checkCancellation()
                 work = nil
+                if GemmaSpeech.enabled, let resources = GemmaSpeech.resources {
+                    gemma.start(resources: resources)
+                    speech.onAudio = { [weak self] audio, level in
+                        guard let self else { return }
+                        guard self.phase == .listening, self.dictation == nil, !self.preparingDictation else {
+                            self.gemma.reset()
+                            return
+                        }
+                        self.gemma.observe(audio, level: level, partial: self.partial)
+                    }
+                }
                 listening = true
                 lastSignal = .now
                 signalCheck = Task { [weak self] in
                     while !Task.isCancelled {
                         do { try await Task.sleep(for: .seconds(1)) } catch { return }
                         guard let self, self.listening else { return }
-                        self.preparePage(self.currentTarget())
+                        let active = self.currentTarget()
+                        self.preparePage(active)
+                        if self.model.screen.isLive, self.work == nil, self.phase == .listening,
+                           self.dictation == nil, self.pending == nil, !self.preparingDictation {
+                            self.preview.prime(active)
+                        }
                         let quiet = ContinuousClock.now - self.lastSignal > .seconds(6)
                         if self.quietInput != quiet { self.quietInput = quiet }
                     }
@@ -162,6 +192,8 @@ enum Phase: Equatable {
     func stop() {
         lastBanner = nil
         model.screen.stop()
+        speech.onAudio = nil
+        gemma.stop()
         speech.stop()
         grid.hide()
         listening = false
@@ -173,6 +205,7 @@ enum Phase: Equatable {
     }
 
     func reset() {
+        tabChoices = nil
         choices = nil
         remember(nil)
         prepareForInput()
@@ -253,6 +286,9 @@ enum Phase: Equatable {
         guard !input.isEmpty else { return }
         let previous = lastBanner
         lastBanner = nil
+        let tabs = tabChoices
+        tabChoices = nil
+        var chosenTab: ChromeTabs.Tab?
         let question = choices
         choices = nil
         var reply: ClickChoices.Reply?
@@ -265,6 +301,13 @@ enum Phase: Equatable {
         if let workflow {
             do { direct = try workflow.actions() }
             catch { show("Check your workflow", error.localizedDescription, error: true); return }
+        } else if let tabs, let index = ClickChoices.position(input, count: tabs.tabs.count) {
+            guard tabs.expires > .now, tabs.pid == currentTarget()?.pid, tabs.tabs.indices.contains(index) else {
+                show("Chrome", "Choose a current tab. Ask me to find it again.", error: true)
+                return
+            }
+            chosenTab = tabs.tabs[index]
+            direct = [.chromeTab(tabs.query)]
         } else if let reply {
             guard question?.pid == currentTarget()?.pid else {
                 show("App changed", "Name the control again.", error: true)
@@ -283,6 +326,18 @@ enum Phase: Equatable {
         switch direct {
         case [.stop]: stop(); return
         case [.cancel]: reset(); grid.hide(); return
+        case [.cancelPrompt]:
+            prepareForInput()
+            grid.hide()
+            phase = .busy("Checking visible dialogs", "Cancel")
+            work = Task {
+                do {
+                    try await PromptCancel.run()
+                    try Task.checkCancellation()
+                    show("Cancelled", "The prompt closed.", duration: 1.8)
+                } catch { handleFailure(error) }
+            }
+            return
         case [.help]: stop(); onHelp(); return
         case [.confirm]:
             if pending != nil { confirm() } else if work == nil { show("No pending action", "Give a new command.") }
@@ -305,7 +360,9 @@ enum Phase: Equatable {
         // An explicit new command supersedes an unconfirmed plan.
         if pending != nil && direct == nil { reset(); show("Cancelled", "Give a new command."); return }
         let started = target ?? spokenTarget ?? currentTarget()
-        let state = interrupt ? nil : preview.snapshot
+        // A scroll, tab change or overlay can invalidate the tree within its normal time limit.
+        var state = interrupt ? nil : preview.snapshot(for: started)
+        if let snapshot = state, model.screen.revision.predatesCurrentView(snapshot.created) { state = nil }
         let prediction = direct == nil ? preview.takePrediction(for: input) : nil
         clearCurrent()
         if direct == nil, input.wholeMatch(of: #/(?i)(?:(?:can|could|would) you )?(?:please )?search(?: the web| online)? for[.!?]?/#) != nil {
@@ -318,7 +375,11 @@ enum Phase: Equatable {
             show("Notifications", "Name one visible Mac notification, like “dismiss the Settings notification”.", error: true)
             return
         }
-        guard var active = started, active.pid == currentTarget()?.pid else {
+        // Finder-only commands have no source window, even when Sally itself has focus.
+        let finderOnly = workflow == nil && direct?.allSatisfy(\.opensFinder) == true
+        let current = currentTarget()
+        guard var active = finderOnly ? (current ?? Target(.current)) : started,
+              finderOnly || active.pid == current?.pid else {
             prediction?.cancel()
             show("Select an app first", "Switch to the app you want to control.", error: true)
             return
@@ -350,7 +411,7 @@ enum Phase: Equatable {
                         let locked = try await active.locked()
                         try await review(direct, target: locked)
                     } else {
-                        try await execute(direct, from: active)
+                        try await execute(direct, from: active, chosenTab: chosenTab)
                     }
                     return
                 }
@@ -389,7 +450,8 @@ enum Phase: Equatable {
         defer { watchdog.cancel() }
         let locked = try await active.locked()
         try Task.checkCancellation()
-        let runner = try await MacGoal(input, in: locked, model: model, grid: grid)
+        let runner = try await MacGoal(input, in: locked, model: model, grid: grid, previous: lastClick)
+        remember(nil)
         try Task.checkCancellation()
         let visual = input.contains(#/(?i)^(?:look |describe |what .*?(?:screen|image|icon|see|cursor|pointer)|where .*?(?:screen|cursor|pointer))/#)
         let result = try await runner.run(visual: visual, progress: { title, detail in
@@ -457,7 +519,7 @@ enum Phase: Equatable {
     }
 
     private func currentTarget() -> Target? {
-        guard let app = NSWorkspace.shared.frontmostApplication, app != .current else { return nil }
+        guard let app = Target.foreground, app != .current else { return nil }
         return Target(app)
     }
 
@@ -475,7 +537,7 @@ enum Phase: Equatable {
         dismiss(after: 25)
     }
 
-    private func execute(_ actions: [Action], from initial: Target) async throws {
+    private func execute(_ actions: [Action], from initial: Target, chosenTab: ChromeTabs.Tab? = nil) async throws {
         try Task.checkCancellation()
         reasoning = false
         let start = ContinuousClock.now
@@ -500,7 +562,9 @@ enum Phase: Equatable {
                 }
             }
             if index > 0 { target.cached = nil }
-            guard currentTarget()?.pid == target.pid else { throw SallyError("Focus changed. Stopped before the next action.") }
+            guard (index == 0 && actions.allSatisfy(\.opensFinder)) || currentTarget()?.pid == target.pid else {
+                throw SallyError("Focus changed. Stopped before the next action.")
+            }
             // Resolve after any preceding app switch. Native app searches only fill a field.
             let action: Action
             if case .search(let query) = requested, !target.isBrowser {
@@ -555,13 +619,38 @@ enum Phase: Equatable {
             case .bluetooth(let enabled):
                 target = try await Launcher.settings(.bluetooth)
                 try await SystemControls.bluetooth(enabled, pid: target.pid)
+            case .folder(let folder): target = try await Launcher.openFolder(folder)
+            case .linkEffect(let effect, let position, let order, let section):
+                let locked = try await target.locked()
+                let url = try await locked.performLink(effect, position: position, order: order, section: section)
+                if effect == .newTab, index + 1 < actions.count || !queued.isEmpty {
+                    try await locked.waitForLink(url)
+                }
+                if effect == .copy {
+                    try await check(locked)
+                    let clipboard = NSPasteboard.general
+                    clipboard.clearContents()
+                    guard clipboard.setString(url.absoluteString, forType: .string),
+                          clipboard.string(forType: .string) == url.absoluteString else {
+                        throw SallyError("Couldn’t verify the copied link.")
+                    }
+                }
             case .launch(let name): target = try await Launcher.open(name)
+            case .chromeTab(let query, let number):
+                phase = .busy("Finding an open Chrome tab", query)
+                do {
+                    target = try await ChromeTabs.activate(query, number: number, expected: chosenTab, from: target.pid)
+                } catch let matches as ChromeTabs.Choices {
+                    tabChoices = matches
+                    show("Which of \(matches.tabs.count) Chrome tabs?", matches.message, duration: 12)
+                    return
+                }
             case .focusWindow(let name): target = try await WindowFocus.activate(name, from: target.pid)
             case .browserVisit(let link, let browser): target = try await Launcher.visit(link, browser: browser)
             case .visit(let link):
                 let browser = index > 0 ? target.name.lowercased() : ""
                 target = try await Launcher.visit(link, browser: ["google chrome","safari"].contains(browser) ? browser : nil)
-            case .grid(let cmd): try await grid.run(cmd)
+            case .grid(let cmd): try await grid.run(cmd, target: target)
             case .copyParagraph(let index):
                 let locked = try await target.locked()
                 let text = try await locked.paragraph(index)
@@ -598,14 +687,19 @@ enum Phase: Equatable {
                 try await target.execute(action)
             case .pointer(let cmd): try grid.pointer(cmd)
             case .scroll(let direction): try grid.scroll(direction)
-            case .search, .click, .webLink, .sectionLink, .focus, .fill:
+            case .type:
+                // Bind to the window after any launch or focus change in this sequence.
+                try await target.locked().execute(action)
+            case .replaceText, .findInPage, .editAddress, .search, .click, .webLink, .sectionLink, .focus, .fill:
                 let locked = try await target.locked()
                 do {
                     if case .click(let name) = action {
                         let anchor = try await locked.click(name, after: previous)
                         try Task.checkCancellation()
                         remember(anchor)
-                    } else { try await locked.execute(action) }
+                    } else {
+                        try await locked.execute(action, waitForNavigation: index + 1 < actions.count || !queued.isEmpty)
+                    }
                 }
                 catch let lookup as IconLookup {
                     try Task.checkCancellation()
@@ -627,6 +721,9 @@ enum Phase: Equatable {
                 }
                 catch let miss as VisualLookup {
                     if case .webLink(_, .page) = action { throw miss }
+                    if case .webLink = action, index + 1 < actions.count || !queued.isEmpty {
+                        throw SallyError("I couldn’t verify this link’s destination for the next step.")
+                    }
                     guard CGPreflightScreenCaptureAccess() else { throw miss }
                     try await check(locked)
                     reasoning = true
@@ -657,6 +754,11 @@ enum Phase: Equatable {
         let elapsed = (ContinuousClock.now - start).formatted(.units(allowed: [.milliseconds]))
         if let dismissed, actions.count == 1 {
             show("Notification Center · " + elapsed, dismissed, duration: 1.8)
+            return
+        }
+        if actions.count == 1, case .editAddress(let edit) = actions[0] {
+            let detail = edit.submit ? "Address updated and Enter pressed." : "Address updated. Press Enter to load it."
+            show(target.name + " · " + elapsed, detail, duration: 2.5)
             return
         }
         let summary = actions.count == 1 ? Commands.describe(actions[0]) : "Ran \(actions.count) actions"
@@ -692,6 +794,7 @@ enum Phase: Equatable {
             do {
                 try await Task.sleep(for: .seconds(seconds))
                 lastBanner = nil
+                tabChoices = nil
                 choices = nil
                 // A successful click can still be referenced after its HUD fades.
                 prepareForInput()

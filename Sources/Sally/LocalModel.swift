@@ -9,6 +9,7 @@ import SallyCore
     private let client = Glimmer()
     private var loading: Task<Void, Never>?
     private var routerLoading: Task<Void, Never>?
+    private var visionReady = false
     @Published private(set) var routerReady = false
 
     func start() {
@@ -16,12 +17,15 @@ import SallyCore
         warmRouter()
         problem = nil
         ready = false
+        visionReady = false
         loading = Task {
             defer { loading = nil }
             do {
                 try await client.warm()
                 try Task.checkCancellation()
                 ready = true
+                visionReady = (try? await client.warmVisionRouter()) != nil
+                if !visionReady { NSLog("Sally optional visual routing unavailable") }
             } catch is CancellationError { return }
             catch is URLError { problem = "Check local Ollama on port 11437." }
             catch { problem = error.localizedDescription }
@@ -82,8 +86,29 @@ import SallyCore
 
     func resolve(_ action: Action, in target: Target) async throws {
         let frame = try await target.frame()
+        // One prediction per request. Never await a late route or reuse a previous one.
+        let prediction = VisionPrediction()
+        let command: String
+        if case .click(let name) = action { command = "Click " + name }
+        else { command = Commands.describe(action) }
+        let routing: Task<Void, Never>?
+        switch action {
+        case .click, .webLink:
+            routing = visionReady ? Task {
+                prediction.route = try? await client.visionRoute(command)
+            } : nil
+        default: routing = nil
+        }
+        defer { routing?.cancel() }
         let image: Data
-        if case .click = action {
+        if case .click(let label) = action {
+            // A preview is only a hint. Require the current native control to
+            // independently agree, otherwise use a fresh high-resolution capture.
+            if let lines = screen.recentCaptions(for: target, frame: frame),
+               let hit = try await target.previewHit(lines, name: label) {
+                try Target.validateClick(hit.label, requested: label)
+                return try await target.press(hit)
+            }
             image = try await LiveWindow.capture(target, frame: frame, forCaption: true)
         } else {
             image = try await screen.image(for: target)
@@ -98,7 +123,15 @@ import SallyCore
         default: throw SallyError("This command needs an exact control.")
         }
         let candidates = try await target.visualCandidates(image: image, frame: frame, name: name)
+        try Task.checkCancellation()
         guard !candidates.isEmpty else {
+            if let name, visionReady,
+               let hit = try await visualHit(command, route: prediction.route ?? .reasoning,
+                                             image: image, frame: frame, target: target),
+               hit.matchesCurrentCaption(ControlLabel.requestedLabel(name)) {
+                try Target.validateClick(hit.label, requested: name)
+                return try await target.press(hit)
+            }
             throw SallyError("No matching control is exposed here. Try scrolling or say “show grid”.")
         }
         if let name {
@@ -111,6 +144,11 @@ import SallyCore
                                             lines: candidates.map(\.line), frame: frame) {
             return try await target.press(candidates[index])
         }
+        if prediction.route == .fast,
+           let hit = try await visualHit(command, route: .fast, image: image, frame: frame, target: target),
+           let match = candidates.first(where: { $0.element == hit.element && $0.label == hit.label }) {
+            return try await target.press(match)
+        }
         guard ready else { throw SallyError("Glimmer is still loading. Try again shortly.") }
         let labels = candidates.map { ScreenLayout.describe($0.label.name, line: $0.line, frame: frame) }
         let index: Int
@@ -118,5 +156,18 @@ import SallyCore
         catch is URLError { throw SallyError("Glimmer is busy. Try the link’s visible name or say “show grid”.") }
         try Task.checkCancellation()
         try await target.press(candidates[index])
+    }
+
+    private final class VisionPrediction { var route: VisionRoute? }
+
+    private func visualHit(_ command: String, route: VisionRoute, image: Data,
+                           frame: CGRect, target: Target) async throws -> VisibleControl? {
+        let start = ContinuousClock.now
+        let point = try? await client.locate(command, image: image, route: route)
+        try Task.checkCancellation()
+        NSLog("Sally vision %@ in %@", route.rawValue, String(describing: ContinuousClock.now - start))
+        guard let point, try await target.frame() == frame else { return nil }
+        let location = CGPoint(x: frame.minX + point.x * frame.width, y: frame.minY + point.y * frame.height)
+        return try await target.verifiedHit(at: location)
     }
 }

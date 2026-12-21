@@ -101,3 +101,111 @@ struct NotificationControls {
         throw SallyError("Couldn’t verify dismissal. Check the notification.")
     }
 }
+
+/// Native prompts can belong to a system service while a browser remains frontmost.
+/// Never send a global Escape, inspect field values or click inferred coordinates.
+enum PromptCancel {
+    private struct Match {
+        let dialog: AXUIElement
+        let button: AXUIElement
+        let frame: CGRect
+    }
+
+    private static let protected = SallyError("macOS may protect this prompt. Click Cancel directly if it’s visible.")
+
+    static func run(onlyOwner: pid_t? = nil) async throws {
+        guard AXIsProcessTrusted() else { throw SallyError("Enable Accessibility in Sally Setup to press Cancel.") }
+        let match = try find(onlyOwner: onlyOwner)
+        var owner: pid_t = 0
+        guard AXUIElementGetPid(match.dialog, &owner) == .success,
+              onlyOwner == nil || owner == onlyOwner else { throw protected }
+        try Task.checkCancellation()
+        guard let current = candidate(match.button, in: match.dialog), current.frame == match.frame,
+              isVisible(current) else { throw protected }
+        try Task.checkCancellation()
+        guard AXUIElementPerformAction(current.button, "AXPress" as CFString) == .success else { throw protected }
+        // Do not retry. An identical second prompt could appear in the same position.
+        for delay in [35, 65, 120, 200, 350] {
+            try await Task.sleep(for: .milliseconds(delay))
+            if kill(owner, 0) == -1 && errno == ESRCH { return }
+            var value: CFTypeRef?
+            if AXUIElementCopyAttributeValue(current.dialog, "AXRole" as CFString, &value) == .invalidUIElement { return }
+            if current.dialog.read("AXHidden") as? Bool == true { return }
+            if let windows = AXUIElementCreateApplication(owner).read("AXWindows") as? [AXUIElement],
+               !windows.contains(current.dialog), !isVisible(current) { return }
+        }
+        throw SallyError("Cancel was pressed once. I couldn’t verify the prompt closed.")
+    }
+
+    private static func find(onlyOwner: pid_t?) throws -> Match {
+        guard let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
+            kCGNullWindowID) as? [[String: Any]] else { throw protected }
+        var seen = Set<pid_t>()
+        var matches = [Match]()
+        let deadline = ContinuousClock.now + .milliseconds(850)
+        for window in windows {
+            try Task.checkCancellation()
+            guard let pid = window[kCGWindowOwnerPID as String] as? pid_t, pid != getpid(),
+                  onlyOwner == nil || pid == onlyOwner,
+                  let bounds = window[kCGWindowBounds as String] as? NSDictionary,
+                  let frame = CGRect(dictionaryRepresentation: bounds), frame.width > 90, frame.height > 55,
+                  (window[kCGWindowAlpha as String] as? Double ?? 1) > 0,
+                  seen.insert(pid).inserted else { continue }
+            guard ContinuousClock.now < deadline else { throw SallyError("Couldn’t verify every visible prompt. Try again.") }
+            let app = AXUIElementCreateApplication(pid)
+            AXUIElementSetMessagingTimeout(app, 0.08)
+            var roots = app.read("AXWindows") as? [AXUIElement] ?? []
+            if let focused = asElement(app.read("AXFocusedWindow")), !roots.contains(focused) { roots.append(focused) }
+            for root in roots {
+                guard let node = Node(root), node.frame?.isEmpty == false else { continue }
+                var dialogs = root.read("AXSheets") as? [AXUIElement] ?? []
+                if node.rawRole == "AXSheet" || ["AXDialog", "AXSystemDialog", "AXAlert"].contains(node.subrole)
+                    || root.read("AXModal") as? Bool == true || root.read("AXCancelButton") != nil {
+                    dialogs.append(root)
+                }
+                for dialog in dialogs {
+                    try collect(dialog, into: &matches)
+                }
+            }
+        }
+        guard matches.count <= 1 else { throw SallyError("More than one dialog has Cancel. Bring just one into view.") }
+        guard let match = matches.first else { throw SallyError("No accessible Cancel button on a visible dialog. If macOS protects it, click Cancel directly.") }
+        return match
+    }
+
+    private static func collect(_ dialog: AXUIElement, into matches: inout [Match]) throws {
+        var pending = [dialog]
+        var seen = Set<AXUIElement>()
+        if let button = asElement(dialog.read("AXCancelButton")) {
+            if let match = candidate(button, in: dialog), isVisible(match),
+               !matches.contains(where: { $0.button == button }) { matches.append(match) }
+            return
+        }
+        while let element = pending.popLast() {
+            try Task.checkCancellation()
+            guard seen.insert(element).inserted, let node = Node(element) else { continue }
+            guard seen.count <= 100 else { throw protected }
+            if ["AXWindow", "AXSheet", "AXGroup", "AXSplitGroup", "AXScrollArea"].contains(node.rawRole) {
+                pending.append(contentsOf: node.children)
+            } else if node.rawRole == "AXButton", let match = candidate(element, in: dialog),
+                      isVisible(match), !matches.contains(where: { $0.button == element }) {
+                matches.append(match)
+            }
+        }
+    }
+
+    private static func candidate(_ button: AXUIElement, in dialog: AXUIElement) -> Match? {
+        guard let node = Node(button), node.rawRole == "AXButton", node.allowed,
+              button.read("AXEnabled") as? Bool == true, node.label?.name.lowercased() == "cancel",
+              let frame = node.frame, !frame.isEmpty, let bounds = Node(dialog)?.frame,
+              bounds.contains(CGPoint(x: frame.midX, y: frame.midY)) else { return nil }
+        return Match(dialog: dialog, button: button, frame: frame)
+    }
+
+    private static func isVisible(_ match: Match) -> Bool {
+        var hit: AXUIElement?
+        guard AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(match.frame.midX),
+            Float(match.frame.midY), &hit) == .success, let hit else { return false }
+        return hit == match.button || asElement(hit.read("AXParent")) == match.button
+    }
+}

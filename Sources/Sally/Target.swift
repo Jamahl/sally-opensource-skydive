@@ -19,6 +19,28 @@ struct Target {
     private var controls: MacControls { MacControls(pid: pid, expected: identity, cached: cached) }
     var isBrowser: Bool { controls.browser }
 
+    // Apps is a short-lived launcher. Spotlight owns the nonactivating
+    // panel even while NSWorkspace reports the window underneath it.
+    static var spotlight: NSRunningApplication? {
+        guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.Spotlight").first,
+              app.bundleURL?.path == "/System/Library/CoreServices/Spotlight.app" else { return nil }
+        let root = AXUIElementCreateApplication(app.processIdentifier)
+        AXUIElementSetMessagingTimeout(root, 0.15)
+        guard root.read("AXFrontmost") as? Bool == true,
+              asElement(root.read("AXFocusedWindow")) != nil else { return nil }
+        return app
+    }
+
+    static var foreground: NSRunningApplication? {
+        spotlight ?? NSWorkspace.shared.frontmostApplication
+    }
+
+    private func searchText(_ text: String) -> String {
+        guard controls.bundleID == "com.apple.Spotlight",
+              text.wholeMatch(of: #/[A-Za-z](?:[ .-]+[A-Za-z]){2,}\.?/#) != nil else { return text }
+        return text.filter(\.isLetter)
+    }
+
     func locked() async throws -> Target {
         guard let app = NSRunningApplication(processIdentifier: pid) else { throw SallyError("App closed.") }
         var target = Target(app, identity: try controls.windowIdentity())
@@ -30,6 +52,19 @@ struct Target {
     func waitForPage(_ link: String) async throws {
         guard let url = Commands.webURL(link) else { throw SallyError("Invalid website address.") }
         try await waitForBrowser { try $0.pageReady(url) }
+    }
+
+    func waitForLink(_ destination: URL?) async throws {
+        guard let destination, ["http","https"].contains(destination.scheme),
+              let original = identity, original.document != destination.absoluteString else {
+            throw SallyError("I couldn’t verify a new destination. Stopped before the next step.")
+        }
+        try await waitForBrowser { current in
+            let window = try current.windowIdentity()
+            guard window.element == original.element else { throw SallyError("The browser window changed.") }
+            guard window.document != original.document else { return false }
+            return try current.pageReady(destination)
+        }
     }
 
     func waitForSearch(_ query: String) async throws {
@@ -53,7 +88,7 @@ struct Target {
     func insert(_ text: String, into destination: InputDestination) async throws {
         guard !text.isEmpty, text.utf8.count <= 4096, text.rangeOfCharacter(from: .controlCharacters) == nil
         else { throw SallyError("Use one short line of text.") }
-        try await Keyboard.type(text, pid: pid) { try controls.verifyInput(destination) }
+        try await Keyboard.type(searchText(text), pid: pid) { try controls.verifyInput(destination) }
     }
 
     func paragraph(_ index: Int) async throws -> String { try controls.pageParagraph(index) }
@@ -69,11 +104,33 @@ struct Target {
         }
     }
 
+    func clickInside(_ cell: CGRect, role: String) async throws {
+        try controls.clickInside(cell, role: role) { try Self.validateClick($0, requested: role) }
+    }
+
     func click(_ name: String, after previous: ClickAnchor?) async throws -> ClickAnchor {
         try controls.click(name, reply: clickReply, after: previous) { try Self.validateClick($0, requested: name) }
     }
 
-    func execute(_ action: Action) async throws {
+    func performLink(_ effect: LinkEffect, position: Int, order: LinkOrder, section: String?) async throws -> URL {
+        let (point, url) = try controls.linkLocation(position, all: order == .page, visible: order == .visible, section: section)
+        try Task.checkCancellation()
+        switch effect {
+        case .copy: break
+        case .context: try controls.postClick(at: point, right: true)
+        case .background: try controls.postClick(at: point, flags: .maskCommand)
+        case .newTab: try controls.postClick(at: point, flags: [.maskCommand, .maskShift])
+        case .hover:
+            guard !IsSecureEventInputEnabled(),
+                  let move = CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: point, mouseButton: .left)
+            else { throw SallyError("Couldn’t move the pointer.") }
+            move.setIntegerValueField(.eventSourceUserData, value: 0x53414C59)
+            move.post(tap: .cghidEventTap)
+        }
+        return url
+    }
+
+    func execute(_ action: Action, waitForNavigation: Bool = false) async throws {
         try Task.checkCancellation()
         guard AXIsProcessTrusted() else { throw SallyError("Allow Accessibility in Sally’s setup first.") }
         switch action {
@@ -88,10 +145,24 @@ struct Target {
             try controls.run(.playback(playing: playing)) { try Keyboard.shortcut($0, pid: pid) }
         case .history(let forward):
             try controls.run(.history(forward: forward)) { try Keyboard.shortcut($0, pid: pid) }
+        case .replaceText(let edit):
+            let (field, original, range) = try controls.editorSelection("", locate: edit.range)
+            let expected = (original as NSString).replacingCharacters(in: range, with: edit.replacement)
+            try await Keyboard.type(edit.replacement, pid: pid) {
+                guard try controls.checkTypingTarget() == field else { throw SallyError("The editing field changed.") }
+            }
+            guard try controls.awaitChange(timeout: 0.4, { field.read("AXValue") as? String == expected }) else {
+                throw SallyError("Couldn’t verify the edit. Check the field before trying again.")
+            }
+        case .findInPage(let text):
+            try controls.findInPage(text) { try Keyboard.shortcut($0, pid: pid) }
+        case .editAddress(let edit):
+            try controls.updateAddress(submit: edit.submit, sendKey: { try Keyboard.shortcut($0, pid: pid) },
+                                       transform: edit.applying)
         case .search(let query):
             try controls.search(query) { try Keyboard.shortcut($0, pid: pid) }
         case .focus(let name): try controls.focus(name)
-        case .fill(let name, let text): try controls.fill(name, with: text)
+        case .fill(let name, let text): try controls.fill(name, with: searchText(text))
         case .closeTab:
             if try controls.closeTabUsingMenu() { return }
             try Keyboard.shortcut("command w", pid: pid)
@@ -114,12 +185,18 @@ struct Target {
         case .selectText(let text): try controls.selectText(text)
         case .menu(let menu, let title):
             guard try controls.pressMenu(menu, title: title) else { throw SallyError("No matching command in the " + menu + " menu.") }
-        case .webLink(let index, let order): try controls.clickLink(index, all: order == .page, visible: order == .visible)
-        case .sectionLink(let index, let name): try controls.clickLink(index, all: false, section: name)
+        case .webLink(let index, let order):
+            let destination = try controls.clickLink(index, all: order == .page, visible: order == .visible)
+            if waitForNavigation { try await waitForLink(destination) }
+        case .sectionLink(let index, let name):
+            let destination = try controls.clickLink(index, all: false, section: name)
+            if waitForNavigation { try await waitForLink(destination) }
         case .click(let name): _ = try await click(name, after: nil)
         case .type(let text):
-            try controls.checkTypingTarget()
-            try await Keyboard.type(text, pid: pid)
+            let field = try controls.checkTypingTarget()
+            try await Keyboard.type(searchText(text), pid: pid) {
+                guard try controls.checkTypingTarget() == field else { throw SallyError("The typing field changed.") }
+            }
         case .shortcut(let keys):
             guard !IsSecureEventInputEnabled() else { throw SallyError("Secure keyboard input is on.") }
             if ["command t", "command n", "command w"].contains(keys),
@@ -134,12 +211,67 @@ struct Target {
 }
 
 @MainActor enum Launcher {
+    static func openFolder(_ folder: UserFolder) async throws -> Target {
+        guard let location = FileManager.default.urls(for: folder.directory, in: .userDomainMask).first else {
+            throw SallyError("That folder isn’t available.")
+        }
+        return try await openFinder(at: location)
+    }
+
+    private static func openFinder(at location: URL? = nil) async throws -> Target {
+        let workspace = NSWorkspace.shared
+        guard let finder = workspace.urlForApplication(withBundleIdentifier: "com.apple.finder") else {
+            throw SallyError("Couldn’t locate Finder.")
+        }
+        try Task.checkCancellation()
+        let app: NSRunningApplication
+        if let location {
+            app = try await workspace.open([location], withApplicationAt: finder, configuration: .init())
+        } else {
+            app = try await workspace.openApplication(at: finder, configuration: .init())
+        }
+        let target = try await waitForFocus(app)
+        guard AXIsProcessTrusted() else { return target }
+        let deadline = ContinuousClock.now + .seconds(1.5)
+        let title = location.map { FileManager.default.displayName(atPath: $0.path) }
+        repeat {
+            try Task.checkCancellation()
+            guard app.isActive else { throw SallyError("Finder lost focus before the window opened.") }
+            if let window = try? await target.locked().identity {
+                guard let location else { return target }
+                // Finder often omits AXDocument. Prefer a file URL whenever it is available.
+                if let document = window.document.flatMap(URL.init(string:)), document.isFileURL {
+                    if document.standardizedFileURL.path == location.standardizedFileURL.path { return target }
+                } else if window.title == title {
+                    return target
+                }
+            }
+            try await Task.sleep(for: .milliseconds(40))
+        } while .now < deadline
+        throw SallyError("Couldn’t verify that Finder opened " + (title ?? "a window") + ".")
+    }
+
     static func open(_ name: String) async throws -> Target {
+        if name.lowercased() == "finder" { return try await openFinder() }
         let aliases = ["chrome": "Google Chrome", "edge": "Microsoft Edge", "safari browser": "Safari",
                        "word": "Microsoft Word", "excel": "Microsoft Excel", "powerpoint": "Microsoft PowerPoint",
                        "settings": "System Settings", "vs code": "Visual Studio Code"]
         let wanted = aliases[name.lowercased()] ?? name
         let workspace = NSWorkspace.shared
+        if wanted.lowercased() == "apps" {
+            try Task.checkCancellation()
+            _ = try await workspace.openApplication(at: URL(fileURLWithPath: "/System/Applications/Apps.app"),
+                                                    configuration: .init())
+            for _ in 0..<50 {
+                try Task.checkCancellation()
+                if let owner = Target.spotlight,
+                   (try? MacControls(pid: owner.processIdentifier).checkTypingTarget()) != nil {
+                    return Target(owner)
+                }
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            throw SallyError("Apps opened, but its search box isn’t ready. Click the search box and try again.")
+        }
         if let running = workspace.runningApplications.first(where: {
             $0.activationPolicy == .regular && $0.localizedName?.caseInsensitiveCompare(wanted) == .orderedSame
         }) {

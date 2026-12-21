@@ -33,7 +33,7 @@ struct ClickAnchor: @unchecked Sendable {
 }
 
 struct SpatialClick {
-    private static let relation = #/(?i)(.+?) (?:directly |right )?(above|over|below|underneath|under|(?:to the )?left of|(?:to the )?right of) (?:the )?(.+)/#
+    private static let relation = #/(?i)(.+?) (?:directly |right |just |immediately )?(above|over|below|underneath|under|(?:to the )?left of|(?:to the )?right of) (?:the )?(.+)/#
     private let target: String
     private let source: String
     private let vertical: Bool
@@ -54,10 +54,10 @@ struct SpatialClick {
         let labels = state.targets.map(\.label)
         let origin: ControlLabel
         switch source.lowercased() {
-        case "it", "this", "that", "that one", "last one", "this one":
+        case "it", "this", "that", "one i clicked", "one i selected", "one you clicked", "one you selected", "previous one", "that one", "last one", "this one":
             guard let previous else { throw ControlError("Say which control, like “the button below Preview”.") }
             origin = try previous.resolve(in: state)
-        case "cursor", "mouse", "pointer", "my cursor", "my mouse", "my pointer":
+        case "cursor", "mouse", "pointer", "mouse pointer", "my mouse pointer", "my mouse cursor", "my cursor", "my mouse", "my pointer":
             guard let hit = pointer(), let item = state.targets.first(where: { $0.element == hit }) else {
                 throw ControlError("Point at a visible control first.")
             }

@@ -6,6 +6,7 @@ import SallyCore
 /// Sampling never invokes Ollama. Only a visual request can forward an image.
 @MainActor final class LiveWindow: ObservableObject {
     private struct Sample {
+        let pid: pid_t
         let window: WindowIdentity
         let bounds: CGRect
         let cursor: CGPoint?
@@ -13,14 +14,48 @@ import SallyCore
         let image: Data
     }
 
+    private(set) var revision = ScreenRevision()
     private var latest: Sample? {
         didSet {
+            if let latest {
+                let same = latest.window == oldValue?.window && latest.bounds == oldValue?.bounds &&
+                    latest.image == oldValue?.image
+                revision.observe(at: latest.start, unchanged: same)
+            } else { revision.invalidate() }
+            if !revision.stable { captions = nil }
             let active = latest != nil
             if active != isLive { isLive = active }
         }
     }
     @Published private(set) var isLive = false
     private var sampling: Task<Void, Never>?
+    private var reading: Task<Void, Never>?
+    private var captions: (generation: UInt64, lines: [(text: String, frame: CGRect)])?
+
+    // Pre-read a stationary window once. Changing video frames never queue background OCR.
+    func prepareClick(pid: pid_t) {
+        guard reading == nil, let sample = latest, sample.pid == pid,
+              captions == nil, revision.accepts(revision.generation) else { return }
+        let generation = revision.generation
+        reading = Task(priority: .utility) {
+            let lines = await Self.readCaptions(sample)
+            guard !Task.isCancelled else { return }
+            reading = nil
+            guard revision.accepts(generation), let lines else { return }
+            captions = (generation, lines)
+        }
+    }
+
+    private nonisolated static func readCaptions(_ sample: Sample) async -> [(text: String, frame: CGRect)]? {
+        guard !Task.isCancelled else { return nil }
+        return try? ScreenLayout.recognizedLines(image: sample.image, frame: sample.bounds)
+    }
+
+    func recentCaptions(for target: Target, frame: CGRect) -> [(text: String, frame: CGRect)]? {
+        guard let captions, let latest, latest.window == target.identity, latest.bounds == frame,
+              revision.accepts(captions.generation) else { return nil }
+        return captions.lines
+    }
 
     func start() {
         stop()
@@ -29,6 +64,11 @@ import SallyCore
         sampling = Task { [weak self] in
             while !Task.isCancelled {
                 do {
+                    guard UserDefaults.standard.object(forKey: "liveWindow") as? Bool ?? true,
+                          AXIsProcessTrusted(), CGPreflightScreenCaptureAccess() else {
+                        self?.latest = nil
+                        return
+                    }
                     if let app = NSWorkspace.shared.frontmostApplication, app != .current {
                         let target = try await Target(app).locked()
                         let frame = try await target.frame()
@@ -36,6 +76,7 @@ import SallyCore
                         let sample = try await Self.sample(target, frame: frame)
                         try Task.checkCancellation()
                         self?.latest = sample
+                        if self?.revision.stable == true { self?.prepareClick(pid: target.pid) }
                     } else {
                         self?.latest = nil
                     }
@@ -51,6 +92,9 @@ import SallyCore
     func stop() {
         sampling?.cancel()
         sampling = nil
+        reading?.cancel()
+        reading = nil
+        captions = nil
         latest = nil
     }
 
@@ -72,7 +116,7 @@ import SallyCore
         let start = ContinuousClock.now
         let cursor = CGEvent(source: nil)?.location
         let image = try await capture(target, frame: frame)
-        return Sample(window: identity, bounds: frame, cursor: cursor, start: start, image: image)
+        return Sample(pid: target.pid, window: identity, bounds: frame, cursor: cursor, start: start, image: image)
     }
 
     /// A display question gets one uncached image. Exclude Sally's own HUD

@@ -7,6 +7,12 @@ extension Commands {
            text.wholeMatch(of: #/what(?: is|'s|’s) (?:in|at) (?:the )?(?:top|bottom|upper|lower)[ -](?:left|right)(?: hand)?(?: corner)?(?: of (?:the |my |this )?(?:screen|display))?/#) != nil {
             return .describeDisplay(text)
         }
+        // “Cancel” alone stops Sally. An explicit button request targets the desktop.
+        if text.wholeMatch(of: #/(?:press|click(?: on)?|tap(?: on)?|hit|choose|select) (?:the )?cancel(?: button)? (?:on|in|for) (?:that |the |this )?(?:(?:system|security|authorization|authentication|password|touch id|update) )?(?:notification|alert|prompt|dialog(?:ue)?(?: box)?|pop[ -]?up|sheet|window)(?: please)?/#) != nil ||
+            text.wholeMatch(of: #/(?:press|hit) (?:the )?cancel(?: button)?(?: please)?/#) != nil ||
+            text.wholeMatch(of: #/cancel (?:that |the |this )?(?:(?:system|security|authorization|authentication|password|touch id|update) )?(?:notification|alert|prompt)(?: please)?/#) != nil {
+            return .cancelPrompt
+        }
         guard text.contains(#/\b(?:notification|banner|alert)\b/#), !isPageBanner(text) else { return nil }
         let line = text.replacing(#/,? (?:please|too|as well)$/#, with: "")
             .replacing(#/^what does (.+) say$/#, with: { "read " + $0.1 })

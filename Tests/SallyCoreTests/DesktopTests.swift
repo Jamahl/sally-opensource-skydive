@@ -2,6 +2,22 @@ import Testing
 import SallyCore
 
 @Suite struct DesktopTests {
+    @Test func cancelButtonIsSeparateFromSessionAndBannerDismissal() {
+        for phrase in ["Press Cancel on that notification", "Click Cancel on this prompt", "Hit the Cancel button",
+                       "Can you press cancel on the Touch ID prompt?", "Click on cancel in this dialog",
+                       "Cancel that notification", "Press cancel on the popup."] {
+            #expect(Commands.parseSpeech(phrase) == [.cancelPrompt])
+        }
+        #expect(Commands.parseSpeech("click Cancel") == [.click("Cancel")])
+        #expect(Commands.parseSpeech("cancel") == [.cancel])
+        #expect(Commands.parseSpeech("dismiss that notification") == [.dismissNotification("")])
+        #expect(Commands.parseSpeech("type press cancel on that notification") == [.type("press cancel on that notification")])
+        #expect(Commands.parseSpeech("don't press cancel on that notification") != [.cancelPrompt])
+        #expect(Commands.parseSpeech("click cancel subscription") != [.cancelPrompt])
+        #expect(Commands.parseSpeech("press cancel on that notification then open Chrome") == nil)
+        #expect(throws: SallyError.self) { try Plan(modelJSON: #"{"actions":["press cancel on that notification"]}"#) }
+    }
+
     @Test func windowsAndRelativeClicks() {
         #expect(Commands.parseSpeech("switch to the Downloads window") == [.focusWindow("Downloads")])
         #expect(Commands.parseSpeech("focus the window on the right") == [.focusWindow("right")])

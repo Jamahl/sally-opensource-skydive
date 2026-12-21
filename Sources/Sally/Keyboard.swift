@@ -45,7 +45,7 @@ enum Keyboard {
 
     private static func post(code: CGKeyCode, flags: CGEventFlags = [], characters: [UniChar] = [], pid: pid_t) throws {
         try Task.checkCancellation()
-        guard !IsSecureEventInputEnabled(), NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+        guard !IsSecureEventInputEnabled(), Target.foreground?.processIdentifier == pid,
               let down = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true),
               let up = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: false) else {
             throw SallyError("The active app changed or secure keyboard input is on.")

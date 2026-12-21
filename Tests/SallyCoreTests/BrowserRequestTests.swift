@@ -74,3 +74,23 @@ import Testing
         #expect(BrowserRequest("Go down then up")?.verifiedAction(token:"6") == nil)
     }
 }
+
+extension BrowserRequestTests {
+    @Test func existingTabRequests() {
+        for phrase in ["We have an open tab in Chrome with x.com, can you find it?",
+                       "Find the tab with X dot com", "Switch to my X tab in Google Chrome",
+                       "Can you find the X.com tab?", "Find my Twitter tab"] {
+            #expect(Commands.parseSpeech(phrase) == [.chromeTab("x.com")])
+        }
+        #expect(Commands.parseSpeech("find the second x.com tab") == [.chromeTab("x.com", 2)])
+        #expect(Commands.parseSpeech("find the YouTube tab") == [.chromeTab("youtube.com")])
+        #expect(Commands.parseSpeech("find the tab called Team roadmap") == [.chromeTab("team roadmap")])
+        #expect(Commands.parseSpeech("type find the X.com tab") == [.type("find the X.com tab")])
+        #expect(Commands.parseSpeech("don't find my x.com tab") != [.chromeTab("x.com")])
+        #expect(Commands.tabMatches("x.com", address: "https://mobile.x.com/home", title: "Home"))
+        #expect(!Commands.tabMatches("x.com", address: "https://notx.com/x.com", title: "x.com"))
+        #expect(!Commands.tabMatches("x.com", address: "https://x.com.example.org/", title: "x.com"))
+        #expect(Commands.tabMatches("team roadmap", address: "https://example.org/", title: "Team Roadmap – Docs"))
+        #expect(throws: SallyError.self) { try Plan(modelJSON: #"{"actions":["find the X.com tab"]}"#) }
+    }
+}
