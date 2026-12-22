@@ -86,7 +86,7 @@ A smaller model should not replace Glimmer everywhere. It should take the reques
 | Job | Model | Download | Why |
 | --- | --- | ---: | --- |
 | Choose one action from a fixed list, without seeing the screen | The existing FunctionGemma 270M router, retrained for more actions | [301 MB](https://ollama.com/library/functiongemma) for the standard tag; the training build is larger | Already 13–15 ms in this repo. Rules extract the names and values. |
-| Choose one action or control from what is on screen | Test `gemma4:12b-it-qat` against Glimmer | [7.2 GB](https://ollama.com/library/gemma4/tags) | Best published evidence at this size for a very similar job. |
+| Choose one action or control from what is on screen | Glimmer for now. `gemma4:12b-it-qat` did poorly in a first test | [7.2 GB](https://ollama.com/library/gemma4/tags) | The 12B has the best published evidence at its size for a similar job, but got 21 of 52 right with Sally's instructions. |
 | Multi-step tasks and questions about the screen | Glimmer 1.5 | [19 GB](https://ollama.com/library/muse-glimmer-1.5) | Keep. It is the most capable model Sally has. |
 
 ### Evidence
@@ -106,6 +106,21 @@ The device list there was over 20,000 tokens. Sally's largest is about 3,000, so
 - **Avoid Gemma 4 E4B as the default.** Its download is only 1.1 GB smaller than the 12B, and it acted wrongly far more often. An always-on app cannot afford that.
 - **Worth one benchmark run:** [LFM3 1.7B](https://ollama.com/library/lfm3), about 1.1 GB and built for tool calling. No comparable accuracy result was found, and it has its own licence.
 - **Memory:** the development Mac is an M5 Pro with 48 GB, so Glimmer (19 GB) and the 12B (7.2 GB) should both stay loaded. That is about 26 GB. In a Linux test the 12B grew to 13.9 GB over a few dozen requests, which would make it about 33 GB. Memory is therefore not a reason to replace Glimmer on this Mac. Speed and accuracy decide it. Memory matters again only if Sally ships to people with smaller Macs.
+
+### First test with Sally's own requests
+
+`gemma4:12b-it-qat` was run on Linux with Sally's planner instructions, on 72 of the benchmark's 104 requests. The 32 full-screen requests were not run, and neither was Glimmer.
+
+| Requests | Right | Did nothing | Wrong action |
+| --- | ---: | ---: | ---: |
+| Small screens (52) | 21 | 26 | 5 |
+| Item not on screen (20) | 15 | – | 5 |
+
+- **It is not a drop-in replacement for Glimmer.** Sally would have asked for confirmation before 8 of the 10 wrong actions.
+- **About half of the idle results were format slips.** It often chose the right action but filled in the ID or text field incorrectly, so Sally rejected it. Re-scoring the same replies with those slips repaired gives 35 of 52 right and 7 wrong. This was worked out after seeing the replies, so it needs a fresh test.
+- **Field order made little difference overall.** Three orders gave 21, 21 and 23 right on small screens.
+
+Keep Glimmer unless the comparison below shows otherwise on the Mac.
 
 ### Prompt size matters as much as model size
 
