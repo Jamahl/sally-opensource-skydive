@@ -1,8 +1,10 @@
-# Sally approval rules · 0.29.0
+# Sally approval rules · 0.30.0
 
 By default Sally asks for “confirm” or “cancel” before the actions below. A pending review expires after 25 seconds. macOS permissions and prompts from other apps are separate. Change switches in Approvals to skip selected reviews. Each matching rule must be off to bypass a review. Restore defaults turns all reviews back on. Workflow steps use the same rules as direct commands.
 
 ## Direct requests that need review
+
+• File changes including creating a folder, copying, moving and renaming files. Only direct children of standard user folders are supported. Sally refuses overwrites and does not delete files. Revealing a file and opening supported document or media types run immediately.
 
 • Turning Bluetooth on or off, closing a whole window, running a named app menu command, or dragging between grid cells.
 
@@ -29,6 +31,8 @@ Sally reviews the whole sequence if any step needs individual review or falls ou
 The sequence shortcut list is narrower. Tab, Shift Tab, Command T, Command A, Command X, Command C, Command V, Command B, Command I and Command U. A sequence made entirely of the routine actions below can also run immediately. Opening an ordinary app followed immediately by typing into its focused field runs directly as a two-step command. Terminal and automation apps still require review. Other mixes involving free typing or cursor clicks need review.
 
 ## Goals handled by local Glimmer
+
+Named gestures require unique, visible controls. Hovering over a named control can run immediately. Double-clicks and right-clicks use the model review rule and matching sensitive labels. Dragging also uses the Grid drag rule. Discovered menu commands use App menus.
 
 Sally checks each step against the active rules. Confirm approves only the displayed action. Sally checks the live target again after approval. Cancel ends the task and leaves previous changes in place.
 

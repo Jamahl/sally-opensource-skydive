@@ -60,6 +60,19 @@ final class MouseGrid {
         try click(verb, at: target)
     }
 
+    func perform(_ gesture: Gesture, from source: CGPoint, to destination: CGPoint?, pid: pid_t) async throws {
+        try checkAccess()
+        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { throw SallyError("Focus changed.") }
+        switch gesture {
+        case .hover: try post(mouse(.mouseMoved, source))
+        case .doubleClick: try click("double click", at: source)
+        case .rightClick: try click("right click", at: source)
+        case .drag:
+            guard let destination else { throw SallyError("Choose a drop target.") }
+            try await drag(from: source, to: destination, pid: pid)
+        }
+    }
+
     func pointer(_ command: String) throws {
         try checkAccess()
         let point = try cursor()
@@ -153,13 +166,16 @@ final class MouseGrid {
         }
     }
 
-    private func drag(from start: CGPoint, to target: CGPoint) async throws {
+    private func drag(from start: CGPoint, to target: CGPoint, pid: pid_t? = nil) async throws {
         let release = try mouse(.leftMouseUp, start)
         try post(mouse(.mouseMoved, start))
         try post(mouse(.leftMouseDown, start))
         defer { post(release) } // Even a cancelled drag must release at its last actual point.
         for step in 1...16 {
             try await Task.sleep(for: .milliseconds(12))
+            if let pid, NSWorkspace.shared.frontmostApplication?.processIdentifier != pid {
+                throw SallyError("The foreground app changed during dragging.")
+            }
             let t = CGFloat(step) / 16
             let point = CGPoint(x: start.x + (target.x - start.x) * t, y: start.y + (target.y - start.y) * t)
             try post(mouse(.leftMouseDragged, point))

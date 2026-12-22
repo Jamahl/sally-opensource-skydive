@@ -56,12 +56,16 @@ public struct GoalResult: Equatable, Sendable {
                history.count == completed.count {
                 return GoalResult(message: "Verified \(completed.count) fields.", needsInput: false, actions: history.count)
             }
-            let visible = GoalScene(app: scene.app, title: scene.title, site: scene.site, controls: available, text: scene.text)
+            var visible = GoalScene(app: scene.app, title: scene.title, site: scene.site, controls: available, text: scene.text)
+            visible.menus = scene.menus
+            visible.preferredTools = scene.preferredTools
             var request = GoalRequest(goal: goal, screen: visible, history: history, feedback: feedback, background: notes)
             if history.isEmpty { request.previousAction = previousAction }
             if useImage { images += 1 }
             let step: GoalStep
-            if let form {
+            if let gesture = request.namedGesture {
+                step = gesture
+            } else if let form {
                 guard scene.app == initial.app, scene.site == initial.site else {
                     throw SallyError("The form changed. Stopped before the next step.")
                 }
@@ -143,6 +147,9 @@ public struct GoalResult: Equatable, Sendable {
                 try Task.checkCancellation()
                 switch effect {
                 case .observed(let next, let evidence):
+                    if request.namedGesture == step {
+                        return GoalResult(message: move.summary, needsInput: false, actions: history.count + 1)
+                    }
                     dispatched.append((scene.app, scene.site, move.action))
                     if case .fill(let name, _) = move.action { completed.insert(fieldID(name)) }
                     var record = String((move.summary + " — " + evidence).prefix(220))

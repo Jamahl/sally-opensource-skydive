@@ -249,6 +249,7 @@ import SallyCore
     func save() {
         do {
             let folder = try Lesson.save(rows, assets: assets, in: Self.directory)
+            ToolMemory.learn(rows)
             let total = rows.count
             discard()
             message = "Saved \(total) examples in Sally → Lessons."

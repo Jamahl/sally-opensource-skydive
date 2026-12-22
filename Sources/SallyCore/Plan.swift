@@ -39,7 +39,7 @@ public struct Plan: Equatable, Sendable {
             else { throw invalid }
             // The model cannot confirm itself, control the session or click arbitrary pixels.
             switch action {
-            case .replaceText, .folder, .linkEffect, .findInPage, .editAddress, .chromeTab, .focusWindow, .search, .sectionLink, .dismissNotification, .dismissOverlay, .readNotification, .describeDisplay: throw invalid
+            case .desktop, .replaceText, .folder, .linkEffect, .findInPage, .editAddress, .chromeTab, .focusWindow, .search, .sectionLink, .dismissNotification, .dismissOverlay, .readNotification, .describeDisplay: throw invalid
             case .findClick, .form, .setControl, .fieldReturn, .personal, .stop, .cancel, .cancelPrompt, .help, .confirm, .cursorInfo, .closeWindow, .copyParagraph, .selectParagraph, .selectText, .menu, .input, .cursorLink, .pointer, .grid: throw invalid
             default: return action
             }
@@ -55,7 +55,7 @@ public enum ActionPolicy {
     public static let groups = [
         "Bluetooth", "Close window", "App menus", "Grid drag", "Terminal and automation apps",
         "Return key", "Command W", "Command Q", "Other restricted shortcuts",
-        "Mixed command sequences", "Model-generated actions"
+        "Mixed command sequences", "Model-generated actions", "File changes"
     ]
     public static let clickWords = "send submit post publish pay buy order purchase checkout book confirm delete remove erase trash share invite transfer allow install accept unsubscribe clear reset sign agree discard empty join approve place save".split(separator: " ").map(String.init)
 
@@ -70,6 +70,8 @@ public enum ActionPolicy {
            !restrictedApp(name), case .type = actions[1] { return [] }
         if actions.allSatisfy({ action in
             switch action {
+            case .desktop(.gesture(.hover, let name, _)):
+                return request.localizedCaseInsensitiveContains(name)
             case .playback(let playing):
                 if !planned || Commands.parseSpeech(request)?.contains(action) == true { return true }
                 guard GoalRequest.quickIntent(request, app: "")?.playbackRequest == true else { return false }
@@ -120,6 +122,9 @@ public enum ActionPolicy {
 
     private static func individualRules(_ action: Action) -> Set<String> {
         switch action {
+        case .desktop(.file(let task)): return task.writes ? ["File changes"] : []
+        case .desktop(.gesture(.drag, _, _)): return ["Grid drag"]
+        case .desktop(.gesture(_, let label, _)): return individualRules(.click(label))
         case .bluetooth: return ["Bluetooth"]
         case .menu: return ["App menus"]
         case .closeWindow: return ["Close window"]

@@ -1195,7 +1195,13 @@ struct MacControls {
                     targets.append((label, element))
                 }
             } else {
-                if let area = ScreenRegion.container(node) {
+                // Chromium exposes its nonmodal toolbar infobar as an alert dialog.
+                // It is outside the page and must not hide every web control.
+                if chromium, parent == nil, node.subrole == "AXApplicationAlertDialog",
+                   element.read("AXTitle") as? String == "Infobar",
+                   element.read("AXModal") as? Bool != true {
+                    region = .toolbar
+                } else if let area = ScreenRegion.container(node) {
                     if area.transient, let frame = node.frame, frame.isEmpty || !bounds.intersects(frame) { continue }
                     if area.transient { panels[area, default: 0] += 1 }
                     if inherited?.transient != true || area == .dialog { region = area }

@@ -1,0 +1,77 @@
+import AppKit
+import SallyCore
+
+// Require exact dispatch without inference by default. With --planner only
+// the expected Glimmer gesture and the two known test targets can execute.
+@MainActor final class LocalModel {
+    let screen = LiveWindow()
+    let client = Glimmer()
+    var tool = GoalStep.Tool.hover
+    func decide(_ request: GoalRequest, in target: Target, visual: Bool) async throws -> GoalStep {
+        if !request.history.isEmpty { return .init(.done, value: "checked") }
+        guard request.screen.title.hasPrefix("Sally "),
+              let source = request.screen.controls.first(where: { $0.name == "Card" }),
+              let end = request.screen.controls.first(where: { $0.name == "Tray" }) else {
+            throw SallyError("Expected fixture controls. " + request.feedback)
+        }
+        guard CommandLine.arguments.contains("--planner") else { throw SallyError("Unexpected inference.") }
+        let step = try await client.next(request)
+        guard step.tool == tool, step.id == source.id, tool != .drag || step.value == String(end.id) else {
+            throw SallyError("Model did not select the intended fixture gesture.")
+        }
+        return step
+    }
+}
+
+@main enum DesktopCheck {
+    @MainActor static func main() async {
+        _ = NSApplication.shared
+        NSApp.setActivationPolicy(.prohibited)
+        NSApp.finishLaunching()
+        do { try await run() } catch { print("FAIL", error.localizedDescription); exit(1) }
+    }
+    @MainActor static func run() async throws {
+        guard let pid = Int32(CommandLine.arguments[1]), let app = NSRunningApplication(processIdentifier: pid),
+              app.bundleIdentifier == "com.google.Chrome" else { throw SallyError("No test browser.") }
+        let url = CommandLine.arguments[2]
+        guard url.hasSuffix("/Scripts/ScreenBench/desktop.html") else { throw SallyError("Wrong URL") }
+        let model = LocalModel()
+        let planner = CommandLine.arguments.contains("--planner")
+        if planner { try await model.client.warm() }
+        let grid = MouseGrid()
+        let controls = MacControls(pid: pid)
+        _ = app.activate()
+        for _ in 0..<80 {
+            if (try? controls.windowIdentity().document) == url { break }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        func fixture() throws -> WindowIdentity {
+            let window = try controls.windowIdentity()
+            guard window.document == url, window.title?.hasPrefix("Sally ") == true else { throw SallyError("Wrong page.") }
+            return window
+        }
+        _ = try fixture()
+        try controls.enablePageAccess()
+        let target = try await Target(app).locked()
+        let menus = try target.menuChoices(for: "View zoom")
+        guard !menus.isEmpty else { throw SallyError("Menu discovery failed.") }
+        print("PASS menu discovery")
+        _ = try await target.desktop(.arrange(.center))
+        print("PASS window positioning")
+        for (tool, phrase, title) in [(GoalStep.Tool.hover,"hover over Card","Sally Desktop Check"),
+                                       (.rightClick,"right click Card","Sally Context"),
+                                       (.doubleClick,"double click Card","Sally Double"),
+                                       (.drag,"drag Card to Tray","Sally Drag")] {
+            _ = try fixture()
+            model.tool = tool
+            let request = planner ? "I want you to " + phrase : phrase
+            let runner = try await MacGoal(request, in: Target(app).locked(), model: model, grid: grid, previous: nil)
+            let result = try await runner.run(visual: false, progress: { stage, _ in print(stage, app.isActive) }, review: { action, _ in
+                guard case .desktop(.gesture(_, "Card", _)) = action else { throw SallyError("Unexpected review") }
+                _ = try fixture()
+            })
+            guard result.actions == 1, try fixture().title?.hasPrefix(title) == true else { throw SallyError("Wrong result for " + phrase) }
+            print("PASS", phrase)
+        }
+    }
+}

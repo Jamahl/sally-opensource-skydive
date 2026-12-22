@@ -2,7 +2,7 @@
 
 **Control your Mac by voice.** Sally is a native macOS menu bar app that listens for English commands, reads the active interface and acts on what you say. It is an independent project, unaffiliated with OpenAI.
 
-**Version 0.29.0 · macOS 26 · Swift 6.2**
+**Version 0.30.0 · macOS 26 · Swift 6.2**
 
 The source is public. No open-source license has been granted.
 
@@ -46,17 +46,25 @@ See the [command guide](outputs/Sally-Commands.md) for dictation, shortcuts, cus
 
 ### How Sally chooses an action
 
-Recognised commands run directly. For less familiar requests the local planner can choose among 27 tools and planning decisions, including Finder folders, existing Chrome tabs, windows, playback, article links, paragraphs and text editing. It receives a shortlist for simple tasks and a broader list for recovery. The app validates arguments and applies approval settings before execution. Screen-dependent steps recheck live targets. The planner can request an active-window image when labels are insufficient.
+Recognised commands run directly. For less familiar requests the local planner can choose among 34 tools and planning decisions, including Finder folders, existing Chrome tabs, windows, playback, article links, paragraphs and text editing. It receives a shortlist for simple tasks and a broader list for recovery. The app validates arguments and applies approval settings before execution. Screen-dependent steps recheck live targets. The planner can request an active-window image when labels are insufficient.
+
+Try “center this window”, “snap this window to the left half”, “hover over Card”, “right click Card”, “double click Card” or “drag Card to Tray”. Use the actual control names in the active window. Unique exact labels can skip model inference. Sally checks the target again before acting. The local planner can also use visible app positions and relevant enabled menu items.
+
+Try “open the latest PDF in Downloads” or “create a folder called Projects in Documents”. Latest means most recently modified. File operations cover direct children of Desktop, Documents, Downloads, Pictures, Movies and Music. File changes have a separate approval setting. Existing destinations, aliases and symbolic link sources are rejected.
 
 For some folder, playback and navigation requests, Sally can begin local interpretation during a pause in speech. A changed transcript discards the prediction. Only a final command can trigger an action. For follow-ups, Sally can pass a short description of the previous action to the planner in the same app for 45 seconds. This hint excludes typed values, URLs, clipboard text and control names. Stopping listening clears it.
 
 Run `zsh Scripts/intent-bench.sh --full` with local Glimmer running to score 24 synthetic requests with ten lead-ins each. This measures the planner’s first validated choice independently of speech and app execution. Run `zsh Scripts/ScreenBench/finder.sh --planner` to also exercise a real Downloads window. The latter brings Finder forward.
+
+Run `zsh Scripts/desktop-bench.sh` for temporary file tests and `zsh Scripts/intent-bench.sh --desktop` for first-choice scoring. The interactive `zsh Scripts/ScreenBench/desktop.sh` opens a temporary Chrome profile and moves the mouse. Leave Chrome in focus until it finishes.
 
 ## Learn Mode
 
 Open **Learn Mode** in Setup or from the menu bar. Explain your goal, perform the task yourself, then stop and review the timeline. Voice control is suspended while recording or paused. Screenshots and microphone clips are optional. Pause before sensitive activity. Remove private examples and attachments before saving. Unsaved recordings are lost on quit.
 
 Reviewed examples are stored under `~/Library/Application Support/Sally/Lessons`. Use **Saved lessons** to find or delete them. A saved lesson provides training examples for later analysis. **Create workflow** separately saves a reviewed phrase and direct commands for immediate use through Sally’s normal approval rules.
+
+Tool preferences use local counts by app and task category from verified planner steps and supported single-action examples in saved lessons. They guide future choices. You can disable or clear them in Learn Mode. Counts are separate from saved lesson files.
 
 ## Privacy and control
 

@@ -49,16 +49,36 @@ import SallyCore
             ("Give me a look at Preview", .click("Preview")),
             ("Launch the Notes application for me", .launch("Notes"))
         ]
+        let desktop: [(String, Action)] = [
+            ("hover over Preview", .desktop(.gesture(.hover, "Preview", nil))),
+            ("right click the Preview button", .desktop(.gesture(.rightClick, "Preview", nil))),
+            ("double click Card", .desktop(.gesture(.doubleClick, "Card", nil))),
+            ("drag Card to Tray", .desktop(.gesture(.drag, "Card", "Tray"))),
+            ("move the mouse over the Tray", .desktop(.gesture(.hover, "Tray", nil))),
+            ("bring up the context menu for Card", .desktop(.gesture(.rightClick, "Card", nil))),
+            ("put the window over on the right", .desktop(.arrange(.right))),
+            ("maximize the current window", .desktop(.arrange(.maximize))),
+            ("use the View menu to zoom in", .menu("View", "Zoom In")),
+            ("please use the menu to hide the toolbar", .menu("View", "Hide Toolbar")),
+            ("undo my last change", .shortcut("command z")),
+            ("copy this selection", .shortcut("command c"))
+        ]
+        let desktopMode = CommandLine.arguments.contains("--desktop")
         let heldOut = CommandLine.arguments.contains("--holdout")
         let prefixes = ["", "Please ", "Could you ", "Can you ", "Would you ", "Sally, please ",
                         "I want you to ", "I'd like you to ", "Could you please ", "Would you kindly "]
-        let scene = GoalScene(app: "Google Chrome", title: "Practice", site: "example.org",
+        var scene = GoalScene(app: "Google Chrome", title: "Practice", site: "example.org",
                               controls: [.init(id: 1, role: "field", name: "City"), .init(id: 2, role: "button", name: "Preview")])
+        if desktopMode {
+            scene = GoalScene(app: "Reader", title: "Practice", controls: scene.controls + [
+                .init(id: 3, role: "button", name: "Card"), .init(id: 4, role: "button", name: "Tray")])
+            scene.menus = ["View > Zoom In", "View > Hide Toolbar"]
+        }
         let client = Glimmer()
         try await client.warm()
         var samples = [Int](), hits = 0
         for prefix in prefixes.prefix(CommandLine.arguments.contains("--full") ? 10 : 1) {
-            for (phrase, expected) in heldOut ? holdout : tests {
+            for (phrase, expected) in desktopMode ? desktop : heldOut ? holdout : tests {
                 if CommandLine.arguments.contains("--page-only") {
                     guard case .findInPage = expected else { continue }
                 }

@@ -24,6 +24,9 @@ public struct GoalScene: Encodable, Sendable, Equatable {
     public let controls: [GoalControl]
     public let text: [String]
 
+    public var menus: [String]?
+    public var preferredTools: [String]?
+
     public init(app: String, title: String, site: String = "", controls: [GoalControl], text: [String] = []) {
         self.app = app
         self.title = title
@@ -38,6 +41,7 @@ public struct GoalStep: Codable, Equatable, Sendable {
         case click, fill, focus, scroll, open, visit, search, settings, shortcut, system
         case folder, window, chromeTab, playback, history, paragraph, copyParagraph, selectText
         case article, findInPage, overlay, editAddress, replaceText
+        case hover, rightClick, doubleClick, drag, menu, arrange, file
         case wait, inspect, done, ask
     }
 
@@ -60,6 +64,7 @@ public struct GoalRequest: Encodable, Sendable {
     public let background: String
     public let date: String
     public var previousAction: String?
+    public var desktop: [String]?
 
     public init(goal: String, screen: GoalScene, history: [String] = [], feedback: String = "", background: String = "") {
         self.goal = goal
@@ -78,6 +83,7 @@ public struct GoalMove: Equatable, Sendable {
     /// Keep typed values and web query parameters out of the planner's history.
     public var summary: String {
         switch action {
+        case .desktop(.file): "Finder operation"
         case .fill(let name, _): "Filled " + name
         case .replaceText: "Replaced text"
         case .selectText: "Selected text"
@@ -137,7 +143,24 @@ extension GoalRequest {
         }
         let action: Action
         var target: GoalControl?
+        if let gesture = Gesture(rawValue: step.tool.rawValue) {
+            guard !Commands.requiresFillOnly(goal), !playbackRequest,
+                  let item = screen.controls.first(where: { $0.id == step.id }), step.id > 0,
+                  item.role != "field", !item.name.isEmpty, screen.controls.filter({ $0.name == item.name }).count == 1,
+                  availableTools(image: false).contains(step.tool) else { throw invalid }
+            let destination: String?
+            if gesture == .drag {
+                guard let id = Int(value), id != item.id,
+                      let other = screen.controls.first(where: { $0.id == id }), other.role != "field",
+                      !other.name.isEmpty, screen.controls.filter({ $0.name == other.name }).count == 1 else { throw invalid }
+                destination = other.name
+            } else { destination = nil }
+            return GoalMove(action: .desktop(.gesture(gesture, item.name, destination)), control: item)
+        }
         if [.click, .fill, .focus].contains(step.tool) {
+            if history.isEmpty, availableTools(image: false).contains(where: { Gesture(rawValue: $0.rawValue) != nil }) {
+                throw SallyError("Use the requested gesture. Do not substitute an ordinary click or text entry.")
+            }
             guard let item = screen.controls.first(where: { $0.id == step.id }), step.id > 0,
                   !item.name.isEmpty, item.name.unicodeScalars.allSatisfy({ !$0.properties.isBidiControl }) else {
                 throw SallyError("Choose an ID from the current controls.")
@@ -204,7 +227,10 @@ extension GoalRequest {
                 action = .settings(pane)
             case .shortcut:
                 guard let key = Commands.normalizeShortcut(value),
-                      ["command t","command n","command f","command [","command ]","command r","tab","shift tab","escape","return","control tab","control shift tab"].contains(key)
+                      ["command t","command n","command f","command [","command ]","command r","tab","shift tab","escape","return","control tab","control shift tab"].contains(key) ||
+                      (Commands.parseSpeech(goal)?.contains(.shortcut(key)) == true && !["command q","command w"].contains(key)) ||
+                      (["command c","command a","command z","command shift z","command v","command x"].contains(key) &&
+                       ["command c":"copy","command a":"select all","command z":"undo","command shift z":"redo","command v":"paste","command x":"cut"][key].map(mentions) == true)
                 else { throw invalid }
                 if key == "return", !goal.contains(#/(?i)\b(enter|return|submit|search|send)\b/#) { throw invalid }
                 action = .shortcut(key)

@@ -5,7 +5,7 @@ mkdir -p work/search
 swift build
 cat Sources/Sally/{ScreenRegion,MacControls,TextSpan,AppCommand,SpatialClick,IconGlyph,Session}.swift Scripts/ScreenBench/SearchCheck.swift >work/search/verify.swift
 swiftc -parse-as-library -I .build/debug/Modules .build/debug/SallyCore.build/*.swift.o \
-  Sources/Sally/{LocalVoice,GemmaSpeech,SpeechEngine,LocalModel,MouseGrid,Keyboard,Target,PageOverlay,WindowFocus,VisualLookup,NotificationControls,SystemControls,ObservedWindow,LiveWindow,SpeechPreview,MacGoal,AdaptiveTask}.swift \
+  Sources/Sally/{LocalVoice,GemmaSpeech,SpeechEngine,LocalModel,MouseGrid,Keyboard,Target,PageOverlay,WindowFocus,VisualLookup,NotificationControls,SystemControls,ObservedWindow,DesktopControls,LiveWindow,SpeechPreview,MacGoal,AdaptiveTask}.swift \
   work/search/verify.swift -o work/search/verify
 if ioreg -n Root -d 1 | grep -q '"CGSSessionScreenIsLocked"=Yes'; then echo 'Session locked'; exit 2; fi
 chrome="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"

@@ -51,12 +51,14 @@ public enum Action: Equatable, Sendable {
     case copyParagraph(Int), closeTab, closeWindow
     case selectParagraph(Int, page: Bool), selectText(String), menu(String, String)
     case pointer(String), grid(String)
+    case desktop(DesktopTask)
     case stop, confirm, cancel, help
 }
 
 public enum Commands {
     public static func describe(_ action: Action) -> String {
         switch action {
+        case .desktop(let task): return task.description
         case .findClick(let name): return "Find and click " + name
         case .fieldReturn: return "Press Enter in the focused field"
         case .form(let keys): return "Fill " + (keys.isEmpty ? "saved details" : keys.map(\.rawValue).joined(separator: ", "))

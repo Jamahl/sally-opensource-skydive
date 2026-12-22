@@ -28,6 +28,7 @@ import SallyCore
         }
     }
     @Published private(set) var isLive = false
+    private(set) var desktop = [String]()
     private var sampling: Task<Void, Never>?
     private var reading: Task<Void, Never>?
     private var captions: (generation: UInt64, lines: [(text: String, frame: CGRect)])?
@@ -67,8 +68,13 @@ import SallyCore
                     guard UserDefaults.standard.object(forKey: "liveWindow") as? Bool ?? true,
                           AXIsProcessTrusted(), CGPreflightScreenCaptureAccess() else {
                         self?.latest = nil
+                        self?.desktop = []
                         return
                     }
+                    // App names and geometry across displays only. Never retain background titles or pixels.
+                    self?.desktop = (try? WindowFocus.visible().prefix(16).map {
+                        "\($0.app) at \(Int($0.frame.minX)),\(Int($0.frame.minY)) size \(Int($0.frame.width))x\(Int($0.frame.height))"
+                    }) ?? []
                     if let app = NSWorkspace.shared.frontmostApplication, app != .current {
                         let target = try await Target(app).locked()
                         let frame = try await target.frame()
@@ -90,6 +96,7 @@ import SallyCore
     }
 
     func stop() {
+        desktop = []
         sampling?.cancel()
         sampling = nil
         reading?.cancel()

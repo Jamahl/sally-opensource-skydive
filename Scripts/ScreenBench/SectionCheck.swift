@@ -2,6 +2,8 @@
 // Simulate inference which returns late even after its caller cancels it.
 @MainActor final class LocalModel {
     let routerReady = false
+    let ready = false
+    func predict(_ request: GoalRequest) async -> Action? { nil }
     let screen = LiveWindow()
     var waiting: CheckedContinuation<GoalStep, Never>?
     func decide(_ request: GoalRequest, in target: Target, visual: Bool) async throws -> GoalStep {

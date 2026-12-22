@@ -336,7 +336,7 @@ struct AppNotFound: LocalizedError {
         return try await waitForFocus(app)
     }
 
-    private static func waitForFocus(_ app: NSRunningApplication) async throws -> Target {
+    static func waitForFocus(_ app: NSRunningApplication) async throws -> Target {
         for _ in 0..<60 {
             if app.isActive { return Target(app) }
             try await Task.sleep(for: .milliseconds(50))

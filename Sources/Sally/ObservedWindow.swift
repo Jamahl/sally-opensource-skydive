@@ -6,7 +6,7 @@ import SallyCore
 /// A control ID refers only to an element in this snapshot. No raw AX values enter the prompt.
 struct ObservedWindow: @unchecked Sendable {
     let snapshot: ControlSnapshot
-    let scene: GoalScene
+    var scene: GoalScene
     private let states: [Int: Int]
     private let pointed: AXUIElement?
 

@@ -84,7 +84,7 @@ struct SetupView: View {
                 Spacer()
                 Toggle("Live window while listening", isOn: $liveWindow)
                     .toggleStyle(.switch).controlSize(.small).disabled(!screen)
-                    .help("Keep the latest active window and its recognized text in memory while listening.")
+                    .help("Keep the active window and its text, plus visible app names and window positions, in memory while listening.")
             }.font(.system(size: 13, weight: .medium)).padding(.vertical, 20)
             HStack(spacing: 12) {
                 Button(action: voice) { Label("Start listening", systemImage: "mic.fill").frame(maxWidth: .infinity) }
@@ -275,6 +275,9 @@ struct SetupView: View {
         ("Controls", "“Click preview”   ·   “Focus city”"),
         ("Select", "“Highlight the last three words”   ·   “Select this sentence”   ·   “Highlight blue shoes”"),
         ("Edit", "“Select all and copy it”   ·   “Cut that”   ·   “Paste here”   ·   “Undo that”"),
+        ("Window layout", "“Snap this window to the left”   ·   “Center this window”   ·   “Maximize this window”"),
+        ("Finder", "“Show the latest PDF in Downloads”   ·   “Create a folder called Projects in Documents”"),
+        ("Named controls", "“Hover over Preview”   ·   “Right click Inbox”   ·   “Drag Card to Tray”"),
         ("App menus", "“Choose Export from the File menu”"),
         ("Keyboard", "“Press command shift T”   ·   “Undo”"),
         ("Use the grid", "“Show grid”   ·   “Click the link in grid 20”   ·   “Zoom 14”   ·   “Click 7”"),

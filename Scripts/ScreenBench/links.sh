@@ -5,7 +5,7 @@ mkdir -p work/linkcheck
 swift build
 cat Sources/Sally/{ScreenRegion,MacControls,TextSpan,AppCommand,SpatialClick,IconGlyph}.swift Scripts/ScreenBench/LinkCheck.swift >work/linkcheck/verify.swift
 swiftc -parse-as-library -I .build/debug/Modules .build/debug/SallyCore.build/*.swift.o \
-  Sources/Sally/{LocalVoice,GemmaSpeech,SpeechEngine,Session,LocalModel,MouseGrid,Keyboard,Target,PageOverlay,WindowFocus,VisualLookup,NotificationControls,SystemControls,ObservedWindow,LiveWindow,SpeechPreview,MacGoal,AdaptiveTask}.swift \
+  Sources/Sally/{LocalVoice,GemmaSpeech,SpeechEngine,Session,LocalModel,MouseGrid,Keyboard,Target,PageOverlay,WindowFocus,VisualLookup,NotificationControls,SystemControls,ObservedWindow,DesktopControls,LiveWindow,SpeechPreview,MacGoal,AdaptiveTask}.swift \
   work/linkcheck/verify.swift -o work/linkcheck/verify
 if ioreg -n Root -d 1 | grep -q '"CGSSessionScreenIsLocked"=Yes'; then echo 'Session locked'; exit 2; fi
 chrome="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"

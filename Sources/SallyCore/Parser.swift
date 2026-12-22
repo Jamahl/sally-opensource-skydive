@@ -31,12 +31,12 @@ extension Commands {
         static let selection = #/(?i)(?:high ?light|select)(?: +(.+?))?(?: +please)?/#
         static let overlay = #/(?:close|dismiss|hide|remove|clear|get rid of|make) (?:the |this |that )?((?:(?:top|bottom) )?(?:(?:cookies?(?: consent)?|consent|privacy|donation|fundraising|support|subscription|newsletter|sign[ -]?up|ad|advertising|promo(?:tional)?|website|web ?page) )?(?:banner|pop[ -]?up|overlay|modal|prompt|notice|dialog(?: box)?)(?: (?:on|at|from) (?:the |this )?(?:top|bottom|page|screen)(?: of (?:the |this )?(?:page|screen))?)?)(?: go away| out of the way)?(?: please)?/#
         static let addressSelection = #/(?:select|highlight|focus(?: on)?) (?:the |this |current )?(?:address bar|web address|url bar|browser address bar)(?: for me)?(?: please)?/#
-        static let negativeCommand = #/(?i)^(?:(?:can|could|would) you )?(?:please )?(?:don['’]t|do not|not|no need to) (?:open|search|close|scroll|switch|reload|refresh|click|move|go|press|tap|delete|send|submit|copy|cut|paste|select|highlight|visit|navigate)\b/#
+        static let negativeCommand = #/(?i)^(?:(?:can|could|would) you )?(?:please )?(?:don['’]t|do not|not|no need to) (?:open|search|close|scroll|switch|reload|refresh|click|hover|double[ -]click|right[ -]click|drag|rename|create|move|go|press|tap|delete|send|submit|copy|cut|paste|select|highlight|visit|navigate)\b/#
         static let retractable = #/(?i)^(?:(?:can|could|would) (?:you|i|we) )?(?:please )?(?:open|search|close|create|get|scroll|switch|move|refresh|reload|go|click|press|tap|delete|send|submit|copy|cut|paste|select|highlight|visit|navigate|give|i need|i want)\b/#
         static let retraction = #/(?i)\b(?:actually[,.]? (?:don['’]t|do not|cancel that|stop)|no[,]? wait|never ?mind|cancel that)[.!?]*$/#
         static let literal = #/(?i)\b(?:type|dictate|write|enter|fill|say|called|labelled|labeled)\b/#
         static let paragraph = #/(copy|highlight|high light|select) (?:the |that )?(?:(first|opening|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|top|bottom|last|\d{1,2}(?:st|nd|rd|th)?) )?(?:(visible|main) )?paragraph(?: of text)?(?: (?:at|near|on|from) (?:the )?(top|bottom))?(?: (?:of|on|from|in) (?:the |this )?(web ?page|page|screen|(?:news )?article|story|website))?(?: to (?:my |the )?clipboard)?(?: please)?/#
-        static let clipboard = #/(?i)(copy|cut|paste)(?: (?:it|that|this|here|selection|(?:the |this |that )?(?:selected |highlighted )?text|the selection|from (?:the |my )?clipboard|what i copied|into (?:the |this )?(?:input box|field)))?(?: please)?/#
+        static let clipboard = #/(?i)(copy|cut|paste)(?: (?:it|that|this|here|selection|(?:the |this |that )?(?:selected |highlighted )?text|(?:the |this |that |my )selection|from (?:the |my )?clipboard|what i copied|into (?:the |this )?(?:input box|field)))?(?: please)?/#
         static let menu = #/(?i)(?:choose|click(?: on)?|select|run) (.+?) (?:from|in|under) (?:the )?(.+?) menu/#
         static let fill = #/(?i)(?:fill(?: in)?|set) (?:the )?(.+?)(?: field)? (?:with|to) (.+)/#
         static let sentenceEnd = #/[.!?]$/#
@@ -166,8 +166,11 @@ extension Commands {
             let head = String(line[..<(separator?.range.lowerBound ?? line.endIndex)])
             let action: Action
             let cleaned = head.replacing(Phrase.sentenceEnd, with: "")
-            if requiresObjectLookup(cleaned) { return nil }
-            if let edit = TextReplacement(cleaned) {
+            if let task = DesktopTask.parse(cleaned) {
+                action = .desktop(task)
+            } else if requiresObjectLookup(cleaned) {
+                return nil
+            } else if let edit = TextReplacement(cleaned) {
                 action = .replaceText(edit)
             } else if let special = specialTarget(cleaned) {
                 action = special

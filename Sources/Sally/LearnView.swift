@@ -28,6 +28,7 @@ struct LearnBar: View {
 
 struct LearnView: View {
     @ObservedObject var learn: LearnSession
+    @AppStorage(ToolMemory.enabledKey) private var preferences = true
     @State private var selected: UUID?
     @State private var deleting = false
     @State private var player: AVAudioPlayer?
@@ -48,6 +49,12 @@ struct LearnView: View {
             if learn.state == .review {
                 review
             } else {
+                HStack {
+                    Toggle("Learn tool preferences from verified actions and saved examples", isOn: $preferences)
+                    Button("Forget preferences") { ToolMemory.reset(); learn.message = "Tool preferences cleared." }
+                }
+                Text("Keeps app names and tool counts on this Mac. Examples guide future choices and never run automatically.")
+                    .font(.caption).foregroundStyle(.secondary)
                 Text("Show Sally how you work").font(.title2.bold())
                 Text("Explain what you want and why, then do it on your Mac. Speak naturally as you go. Sally transcribes your voice and observes clicks, scrolling, app switches and common shortcuts. Voice commands stay off during recording.")
                 GroupBox {

@@ -13,7 +13,7 @@ model=(Sources/Sally/LocalModel.swift)
 if [[ "${1:-}" == --sections ]]; then check=SectionCheck; model=(); accessibility=(); fi
 cat Sources/Sally/{ScreenRegion,MacControls,TextSpan,AppCommand,SpatialClick,IconGlyph,Session}.swift Scripts/ScreenBench/$check.swift >work/liquid/verify.swift
 swiftc -O -whole-module-optimization -parse-as-library -I .build/release/Modules .build/release/SallyCore.build/*.swift.o \
-  "$model[@]" Sources/Sally/{LocalVoice,GemmaSpeech,SpeechEngine,MouseGrid,Keyboard,Target,PageOverlay,WindowFocus,VisualLookup,NotificationControls,SystemControls,ObservedWindow,LiveWindow,SpeechPreview,MacGoal,AdaptiveTask}.swift \
+  "$model[@]" Sources/Sally/{LocalVoice,GemmaSpeech,SpeechEngine,MouseGrid,Keyboard,Target,PageOverlay,WindowFocus,VisualLookup,NotificationControls,SystemControls,ObservedWindow,DesktopControls,LiveWindow,SpeechPreview,MacGoal,AdaptiveTask}.swift \
   work/liquid/verify.swift -o work/liquid/verify
 if ioreg -n Root -d 1 | grep -q '"CGSSessionScreenIsLocked"=Yes'; then echo 'Session locked'; exit 2; fi
 chrome="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"

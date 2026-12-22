@@ -624,6 +624,8 @@ private extension Action {
             remember(nil)
             if actions.count > 1 { phase = .busy(target.name, Commands.describe(action)) }
             switch action {
+            case .desktop(let task):
+                target = try await target.desktop(task)
             case .dismissNotification(let query, let id):
                 phase = .busy("Notification Center", Commands.describe(action))
                 dismissed = try await NotificationControls().dismiss(query, id: id)

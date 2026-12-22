@@ -33,7 +33,11 @@ import SallyCore
                 let step = request.history.count + 1
                 progress(image ? "Reading the window" : "Step \(step) · \(self.target.name)",
                          request.history.last ?? self.goal)
-                let result = try await self.model.decide(request, in: self.target, visual: image)
+                var context = request
+                if !self.model.screen.desktop.isEmpty {
+                    context.desktop = self.model.screen.desktop
+                }
+                let result = try await self.model.decide(context, in: self.target, visual: image)
                 try Task.checkCancellation()
                 if result.tool == .done {
                     let current = try await self.target.observe(self.goal)
@@ -47,8 +51,14 @@ import SallyCore
                 }
                 try Task.checkCancellation()
                 progress("Step \(step) · \(self.target.name)", Commands.describe(move.action))
+                let app = self.target.name
                 let effect = try await self.perform(move)
-                if case .observed = effect { self.lastVerified = move.action }
+                if case .observed = effect {
+                    self.lastVerified = move.action
+                    ToolMemory.record(move.action, goal: self.goal, app: app)
+                } else {
+                    ToolMemory.record(move.action, goal: self.goal, app: app, success: false)
+                }
                 return effect
             })
     }
@@ -69,9 +79,48 @@ import SallyCore
             if case .click(let label) = move.action {
                 try Target.validateClick(live.snapshot.targets[index].label, requested: label)
             }
-            evidence = try await target.perform(move, in: live, index: index)
+            if case .desktop(.gesture(let gesture, _, let destination)) = move.action {
+                let controls = MacControls(pid: target.pid, expected: target.identity)
+                func point(_ i: Int) throws -> CGPoint {
+                    let (label, element) = live.snapshot.targets[i]
+                    try Target.validateClick(label, requested: label.name)
+                    guard let rect = label.frame else { throw SallyError("No visible bounds.") }
+                    let point = CGPoint(x: rect.midX, y: rect.midY)
+                    guard controls.atPoint(point, systemWide: true)?.element == element else {
+                        throw SallyError("The target is covered. No gesture was sent.")
+                    }
+                    return point
+                }
+                var end: CGPoint?
+                if let destination {
+                    guard let other = window.scene.controls.first(where: { $0.name == destination }) else {
+                        throw SallyError("The drop target changed.")
+                    }
+                    end = try point(window.validate(other, against: live))
+                }
+                let start = try point(index)
+                try await grid.perform(gesture, from: start, to: end, pid: target.pid)
+                if gesture == .hover {
+                    try await Task.sleep(for: .milliseconds(50))
+                    guard let cursor = CGEvent(source: nil)?.location, hypot(cursor.x-start.x, cursor.y-start.y) < 3 else {
+                        throw SallyError("The pointer moved away.")
+                    }
+                    evidence = "pointer at control"
+                }
+            } else {
+                evidence = try await target.perform(move, in: live, index: index)
+            }
         } else {
             switch move.action {
+            case .desktop(let task):
+                target = try await target.desktop(task)
+                evidence = "native operation completed"
+            case .menu(let menu, let title):
+                guard live.scene.menus?.contains(menu + " > " + title) == true else {
+                    window = live
+                    return .replan(live.scene, "That menu item is no longer enabled.")
+                }
+                try await target.execute(move.action)
             case .launch(let name):
                 do { target = try await Launcher.open(name) }
                 catch is AppNotFound { return .replan(live.scene, "No app found. Consider a folder or window, or ask.") }
@@ -120,6 +169,18 @@ import SallyCore
                 else if keys == "command [" || keys == "command ]" {
                     try await target.execute(.history(forward: keys == "command ]"))
                 }
+                else if keys == "command c" || keys == "command x" {
+                    let before = NSPasteboard.general.changeCount
+                    try await target.execute(move.action)
+                    for _ in 0..<15 {
+                        if NSPasteboard.general.changeCount != before {
+                            evidence = "clipboard updated"
+                            break
+                        }
+                        try await Task.sleep(for: .milliseconds(20))
+                    }
+                    guard evidence != nil else { throw SallyError("I couldn’t verify a clipboard change.") }
+                }
                 else { try await target.execute(move.action) }
             default: throw SallyError("Unsupported step.")
             }
@@ -133,7 +194,19 @@ import SallyCore
                 throw SallyError("The active app changed unexpectedly.")
             }
             let locked = try await Target(app).locked()
-            let after = try await locked.observe(goal)
+            let after: ObservedWindow
+            do { after = try await locked.observe(goal) }
+            catch {
+                // A title or URL can change between the post-action lock and scan.
+                // Re-read only the same window. Never dispatch the action twice.
+                try Task.checkCancellation()
+                guard ContinuousClock.now < deadline,
+                      let current = try? await Target(app).locked(),
+                      current.identity?.element == locked.identity?.element,
+                      current.identity != locked.identity else { throw error }
+                try await Task.sleep(for: .milliseconds(30))
+                continue
+            }
             try Task.checkCancellation()
             if let proof = evidence ?? after.evidence(after: move, from: live) {
                 target = locked
@@ -155,7 +228,13 @@ import SallyCore
 
 private extension Target {
     func observe(_ goal: String, prefetch: ControlSnapshot? = nil, previous: ClickAnchor? = nil) async throws -> ObservedWindow {
-        try ObservedWindow(controls: MacControls(pid: pid, expected: identity, cached: prefetch), app: name, goal: goal, previous: previous)
+        var state = try ObservedWindow(controls: MacControls(pid: pid, expected: identity, cached: prefetch), app: name, goal: goal, previous: previous)
+        state.scene.preferredTools = ToolMemory.suggestions(goal, app: name)
+        if !isBrowser || goal.contains(#/(?i)\b(menu|toolbar|bookmark|print|zoom|sidebar|export)\b/#) {
+            let items = try menuChoices(for: goal)
+            if !items.isEmpty { state.scene.menus = items }
+        }
+        return state
     }
 
     func perform(_ move: GoalMove, in state: ObservedWindow, index: Int) async throws -> String? {

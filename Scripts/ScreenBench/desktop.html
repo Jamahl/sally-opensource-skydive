@@ -1,0 +1,14 @@
+<!doctype html>
+<title>Sally Desktop Check</title>
+<style>body{padding:3rem}button{width:145px;height:70px;margin:16px}</style>
+<button id="card">Card</button><button id="tray">Tray</button><p>Test controls</p>
+<script>
+const card = document.querySelector('#card')
+const tray = document.querySelector('#tray')
+card.ondblclick = () => document.title = 'Sally Double'
+card.oncontextmenu = e => { e.preventDefault(); document.title = 'Sally Context' }
+let dragging = false
+card.onmousedown = () => dragging = true
+tray.onmouseup = () => { if (dragging) document.title = 'Sally Drag' }
+document.onmouseup = () => dragging = false
+</script>

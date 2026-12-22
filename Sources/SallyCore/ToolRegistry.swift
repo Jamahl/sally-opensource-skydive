@@ -5,6 +5,13 @@ import Foundation
 extension GoalStep.Tool {
     var instruction: String {
         switch self {
+        case .menu: "menu value exact enabled Menu > Item from menus"
+        case .arrange: "arrange focused window value left/right/top/bottom/center/maximize"
+        case .file: "file value exact user instruction for a standard folder"
+        case .hover: "hover over control by id"
+        case .rightClick: "rightClick control by id"
+        case .doubleClick: "doubleClick control by id"
+        case .drag: "drag control id to destination id in value"
         case .click: "click current control by id"
         case .focus: "focus current field by id"
         case .fill: "fill field by id with exact user text, format spoken email"
@@ -71,6 +78,10 @@ extension GoalRequest {
             preferred.formUnion([.findInPage, .search, .chromeTab])
         }
         if goal.contains(#/(?i)\b(popup|dialog|banner|overlay)\b/#) { preferred.insert(.overlay) }
+        let gestures = all.filter { Gesture(rawValue: $0.rawValue) != nil }
+        if !gestures.isEmpty { return gestures + [.ask, .inspect] }
+        if all.contains(.menu), !preferred.isEmpty || goal.contains(#/(?i)\bmenu\b/#) { preferred.insert(.menu) }
+        preferred.formUnion(all.filter { [.file, .arrange].contains($0) })
         guard !preferred.isDisjoint(with: all) else { return all }
         if playbackRequest, preferred.contains(.playback) {
             return all.filter { [.playback, .ask, .inspect].contains($0) }
@@ -85,6 +96,13 @@ extension GoalRequest {
             if readOnly && ![.ask, .done, .inspect].contains(tool) { return false }
             if pageLookup && ![.findInPage, .ask, .done, .inspect].contains(tool) { return false }
             switch tool {
+            case .menu: return screen.menus?.isEmpty == false
+            case .arrange: return goal.contains(#/(?i)\b(window|tile|snap|maximi[sz]e)\b/#)
+            case .file: return FileRequest(goal) != nil
+            case .hover: return !screen.controls.isEmpty && goal.contains(#/(?i)\b(hover|point at|point to|mouse over|move the cursor)\b/#)
+            case .drag: return screen.controls.count > 1 && goal.contains(#/(?i)\b(drag|drop)\b/#)
+            case .rightClick: return !screen.controls.isEmpty && goal.contains(#/(?i)\b(right[ -]?click|context menu|secondary click)\b/#)
+            case .doubleClick: return !screen.controls.isEmpty && goal.contains(#/(?i)\bdouble[ -]?click\b/#)
             case .inspect: return !image
             case .focus, .fill: return screen.controls.contains { $0.role == "field" }
             case .click: return !screen.controls.isEmpty
@@ -105,6 +123,16 @@ extension GoalRequest {
         }
         guard !key.isEmpty else { throw invalid }
         switch tool {
+        case .menu:
+            let parts = value.components(separatedBy: " > ")
+            guard parts.count == 2, screen.menus?.contains(value) == true else { throw invalid }
+            return .menu(parts[0], parts[1])
+        case .arrange:
+            guard let layout = Layout(rawValue: key) else { throw invalid }
+            return .desktop(.arrange(layout))
+        case .file:
+            guard let task = FileRequest(goal), value == goal else { throw invalid }
+            return .desktop(.file(task))
         case .folder:
             guard let folder = UserFolder(rawValue: key),
                   goal.contains(#/(?i)\b(folder|directory|finder|downloads?|downloaded|saved|files?|documents|desktop|pictures|photos|movies|videos|music|songs)\b/#) ||
