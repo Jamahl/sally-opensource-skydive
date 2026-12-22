@@ -47,6 +47,7 @@ Make Sally fast and predictable for a narrow set of commands before making it sm
 | Speech during a planner task is queued and run afterwards, up to 12 items, even if it was conversation. | `Session.swift:357-364` | Queue only recognised commands |
 | After a planner click, any change to visible labels or text counts as proof, including an unrelated ticker. A click that changes nothing visible is reported as unverified after 2 s, which invites a repeat. | `ObservedWindow.swift`, `evidence`; `MacGoal.swift:211-222` | Define the expected result for each action |
 | The app is fixed when speech starts, but the window is not. A dialog that appears mid-sentence can receive the click. | `Session.swift:369`, `Target.swift:44` | Fix the window at the start of speech |
+| **Fixed.** Sally's planner could answer the same request differently each time. Ollama makes the model write its reply fields in the order the request lists them, and Sally listed them in a random order. | Three requests in each of 12 launches used all six possible orders (run on Linux). With Gemma 4 12B, one request gave `open` in two orders and `folder`, the right answer, in another. | The order is now always tool, control, value (`PlannerPrompt` in `Glimmer.swift`), with a test. The older `plan` and visual `locate` calls still use a random order. |
 
 ### Safety
 
@@ -132,6 +133,7 @@ What it does not cover: only the first decision is scored, not multi-step tasks,
 ## Corrections to the overview
 
 - **The scores are regression tests.** 102/102 and 291/291 both reproduce, but on phrases the parser was built around. The repo's harder 120-phrase audit gives 45 direct and 75 deferred, and is missing from the results table.
+- **The 11/12 and 847 ms planner results need re-running.** They were measured while the reply order was random (see Defects).
 - **847 ms is a best case.** It is one warm call with a 344-byte screen description. A scene with 60 controls and 36 text excerpts is about 10,500 bytes, and even a one-step task makes two calls.
 - **The largest known delay is not named.** The repo's own speech notes show the 356 ms wait.
 - **Missing topics:** accidental triggers, the 19 GB requirement, installation, and who the product is for.

@@ -168,12 +168,17 @@ public final class Glimmer: NSObject, URLSessionTaskDelegate, @unchecked Sendabl
     }
 
     func post(_ path: String, _ body: [String: Any], timeout: TimeInterval = 60,
-                      model: String = Glimmer.model) async throws -> [String: Any] {
+                      model: String = Glimmer.model, format: String? = nil) async throws -> [String: Any] {
         var request = URLRequest(url: URL(string: path, relativeTo: endpoint)!.absoluteURL)
         request.timeoutInterval = timeout
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONSerialization.data(withJSONObject: body.merging(["model": model]) { _, new in new })
+        var json = try JSONSerialization.data(withJSONObject: body.merging(["model": model]) { _, new in new })
+        if let format {
+            json.removeLast() // The closing brace. The body always has at least a model.
+            json.append(Data(",\"format\":\(format)}".utf8))
+        }
+        request.httpBody = json
         let (data, response) = try await session.data(for: request, delegate: self)
         guard let http = response as? HTTPURLResponse, http.statusCode == 200, data.count < 4_000_000,
               let result = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
@@ -188,7 +193,9 @@ public final class Glimmer: NSObject, URLSessionTaskDelegate, @unchecked Sendabl
 struct PlannerPrompt {
     let system: String
     let user: String
-    let schema: [String: Any]
+    /// JSON text, not a dictionary. Ollama makes the model write fields in this order, and a
+    /// Swift dictionary's order is random, which changed the planner's choices between requests.
+    let format: String
 
     init(_ request: GoalRequest, image: Bool) throws {
         let tools = request.suggestedTools(image: image)
@@ -201,10 +208,11 @@ struct PlannerPrompt {
         For screen questions answer without acting. Use search for web research, never search the web for local files.
         After each action use new ids. Never repeat a completed step or claim completion without evidence. Adapt to feedback.
         """
-        schema = ["type":"object", "properties":[
-            "tool":["type":"string", "enum":tools.map(\.rawValue)] as [String:Any],
-            "id":["type":"integer"], "value":["type":"string"]
-        ], "required":["tool","id","value"], "additionalProperties":false]
+        let names = tools.map { "\"\($0.rawValue)\"" }.joined(separator: ",")
+        format = """
+        {"type":"object","properties":{"tool":{"type":"string","enum":[\(names)]},"id":{"type":"integer"},"value":{"type":"string"}},\
+        "required":["tool","id","value"],"additionalProperties":false}
+        """
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         user = String(decoding: try encoder.encode(request), as: UTF8.self).replacingOccurrences(of: "<", with: "\\u003c")
@@ -220,7 +228,7 @@ extension Glimmer {
     /// One constrained decision per observation. Control references expire after each tool call.
     public func next(_ request: GoalRequest, image: Data? = nil) async throws -> GoalStep {
         let prompt = try PlannerPrompt(request, image: image != nil)
-        var body: [String:Any] = ["format":prompt.schema, "stream":false, "keep_alive":"15m",
+        var body: [String:Any] = ["stream":false, "keep_alive":"15m",
             "options":["temperature":0, "num_predict":image == nil ? 240 : 1024] as [String:Any]]
         if let image {
             body["messages"] = [["role":"system", "content":prompt.system],
@@ -230,7 +238,7 @@ extension Glimmer {
             body["raw"] = true
             body["prompt"] = prompt.glimmerText
         }
-        let response = try await post(image == nil ? "generate" : "chat", body, timeout: image == nil ? 12 : 30)
+        let response = try await post(image == nil ? "generate" : "chat", body, timeout: image == nil ? 12 : 30, format: prompt.format)
         let message = response["message"] as? [String:Any]
         guard response["done_reason"] as? String == "stop",
               let raw = (response["response"] ?? message?["content"]) as? String,

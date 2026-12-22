@@ -34,7 +34,7 @@ extension Glimmer {
     /// screen and output format through Ollama's chat template, with reasoning off.
     func trial(_ request: GoalRequest, model: String, thinking: Bool) async throws -> PlannerSample {
         let prompt = try PlannerPrompt(request, image: false)
-        var body: [String: Any] = ["format": prompt.schema, "stream": false, "keep_alive": "15m"]
+        var body: [String: Any] = ["stream": false, "keep_alive": "15m"]
         let native = model == Glimmer.model
         if native {
             body["raw"] = true
@@ -46,7 +46,7 @@ extension Glimmer {
             if thinking { body["think"] = false }
         }
         let start = ContinuousClock.now
-        let reply = try await post(native ? "generate" : "chat", body, timeout: 120, model: model)
+        let reply = try await post(native ? "generate" : "chat", body, timeout: 120, model: model, format: prompt.format)
         var sample = PlannerSample()
         sample.total = (ContinuousClock.now - start) / .milliseconds(1)
         let ms = { (key: String) in (reply[key] as? NSNumber)?.doubleValue ?? 0 }
