@@ -9,11 +9,13 @@ Reviewed against 0.30.0 (commit a670c12). This merges two independent reviews of
 Make Sally fast and predictable for a narrow set of commands before making it smarter. In order:
 
 1. Record timing and outcome for every command.
-2. Offer hold-to-talk, and close the safety gaps below.
+2. Make always-on listening safe, and close the safety gaps below.
 3. Delete the continuous background screen capture.
-4. Take the 19 GB model out of the path for single-step requests.
+4. Take the 19 GB model out of the path for single-step requests. Keep it for multi-step work.
 
-**Strongest argument against this:** the intended user may need always-on, hands-free control. Hold-to-talk is then the wrong default, and the work shifts to a wake word and better detection of when someone has finished speaking.
+**Decided: Sally is always on.** Hold-to-talk was considered and dropped. Two costs follow. The silence wait stays the largest delay for direct commands, and Sally has to work out for itself which speech is meant for it.
+
+**Strongest argument against this order:** Glimmer is the most capable part of Sally, and narrowing its role could make Sally feel less clever. The answer is to narrow only single-step requests, and to measure both routes on the same phrases first.
 
 ## Where 10x is available
 
@@ -22,14 +24,14 @@ Make Sally fast and predictable for a narrow set of commands before making it sm
 | Model time for a single-step request | At least 2 calls to the big model at 847 ms each, about 1,700 ms | Route to the small fine-tuned model and skip the second "am I done?" call when the result is verified | 13–15 ms, over 100x | Shown for 13 browser actions. Coverage of the other tools is unproven. |
 | Screen captures while idle | About 170–200 a minute | Capture only when a command needs it | 0 | Clear from the code. Battery saving needs a Mac. |
 | Accessibility lookups after speech ends | Up to 2,000 controls, capped at 1.2 s | Keep the list prepared during speech and re-check only the chosen control | About 6–15 | Clear from the code. Time saved needs a Mac. |
-| Model memory | About 19 GB | Small router by default, big model optional | About 2 GB or less | Plausible. Accuracy is the risk. |
-| Accidental triggers | Any speech can act | Hold-to-talk | Near zero while the key is up | Plausible. No baseline exists. |
 
-**Combined effect.** A single-step request that needs the big model costs about 356 + 1,694 = 2,050 ms in speech and model time, before screen scans and any confirmation. With the small model it is about 370 ms (5.5x). Adding hold-to-talk brings it to an estimated 50–115 ms (18–40x).
+**Combined effect.** A single-step request that needs the big model costs about 356 + 1,694 = 2,050 ms in speech and model time, before screen scans and any confirmation. With the small model it is about 370 ms (5.5x). The shorter silence wait described below does not help here, because it applies only to commands Sally already recognises without a model.
 
 ### Where 10x is not available
 
-- **Direct commands, speech to action.** Today's median is 356 ms, of which about 320 ms is waiting for silence. Hold-to-talk should give 50–100 ms, or 4–7x. The reviews disagreed here: subtracting the wait leaves 36 ms (10x), but that ignores key-release timing and is unmeasured.
+- **Direct commands, speech to action.** Today's median is 356 ms, of which about 320 ms is waiting for silence. Always-on listening cannot remove that wait, only shorten it. Using the existing 160 ms wait for every complete command would give about 196 ms (1.8x, estimated). Today only 22 exact phrases get it (`SpeechEngine.swift`, `shortCommands`).
+- **Model memory.** An earlier version of this plan said 19 GB could fall to 2 GB. That holds only if Sally drops its planner. The best-supported smaller planner is about 7 GB, a 2.6x saving.
+- **Accidental triggers.** No baseline exists, so no multiple can be claimed.
 - **Parsing.** It takes about 4 ms, so there is nothing worth gaining.
 - **Accuracy.** Nobody has measured how often real spoken tasks succeed. Any multiple would be invented.
 - **Swapping the speech recogniser.** Apple's scored best on direct actions in the repo's test (33 of 36).
@@ -52,7 +54,7 @@ Make Sally fast and predictable for a narrow set of commands before making it sm
 | --- | --- | --- |
 | With Terminal already in front, "type …" then "press enter" can run a shell command with no review. | "Type" has no approval rule (ran it). Return skips review in a focused field (`Session.swift:416`). Not tried on a Mac. | Always review typing and Return in terminal apps |
 | "Click merge pull request", "replace", "deploy", "log out" and "block" need no review. | Ran the approval rules | Extend the list, or review anything not known to be harmless |
-| Everyday speech acts. Of 66 phrases written for this review, 33 would act at once and 32 would go to the planner. The set deliberately includes short, command-like phrases, so this is not a real-world rate. | Parser run; the wake phrase is optional (`Session.swift:120`) | Hold-to-talk or a required wake word |
+| Everyday speech acts. Of 66 phrases written for this review, 33 would act at once and 32 would go to the planner. The set deliberately includes short, command-like phrases, so this is not a real-world rate. | Parser run; the wake phrase is optional (`Session.swift:120`) | See [Always-on listening](#always-on-listening) |
 
 ### Speed work that defeats itself
 
@@ -60,6 +62,65 @@ Make Sally fast and predictable for a narrow set of commands before making it sm
 - **"Click the second link" never uses prepared work.** It always scans after speech ends (`MacControls.swift:1119`).
 - **The big model is loaded at launch only** and is kept for 15 minutes. The first request after that may exceed the 12 s limit, fail, and make the next one fail too (`LocalModel.swift:77-88`). Load time is an estimate.
 - **The planner prompt puts the request before the screen contents.** Reversing that would let Sally preload the screen while the user is still talking.
+
+## Always-on listening
+
+The microphone stays on and no key or wake word is needed for ordinary commands. What changes is how sure Sally must be before it acts:
+
+| What Sally heard | What happens |
+| --- | --- |
+| A complete, harmless command, such as "scroll down" or "new tab" | Acts at once, after a 160 ms wait |
+| A command that sends, deletes, buys, publishes or runs something | Asks for "confirm", as it does now, with the gaps above closed |
+| Speech that is not a recognised command | Ignored unless it starts with "Hey Sally" or follows a Sally reply within a few seconds. Today it goes to the planner. |
+| An open-ended phrase, such as "search for the best" | Waits 600–700 ms for the rest |
+
+**The cost:** a natural request that Sally does not recognise will need "Hey Sally" in front. Measure how often that annoys people against how often it prevents a wrong action.
+
+**Test:** play two hours of ordinary conversation, calls and video near the Mac and count actions taken. The suggested target is no consequential actions and fewer than one harmless action an hour.
+
+## Which model does what
+
+A smaller model should not replace Glimmer everywhere. It should take the requests that need one decision.
+
+| Job | Model | Download | Why |
+| --- | --- | ---: | --- |
+| Choose one action from a fixed list, without seeing the screen | The existing FunctionGemma 270M router, retrained for more actions | [301 MB](https://ollama.com/library/functiongemma) for the standard tag; the training build is larger | Already 13–15 ms in this repo. Rules extract the names and values. |
+| Choose one action or control from what is on screen | Test `gemma4:12b-it-qat` against Glimmer | [7.2 GB](https://ollama.com/library/gemma4/tags) | Best published evidence at this size for a very similar job. |
+| Multi-step tasks and questions about the screen | Glimmer 1.5 | [19 GB](https://ollama.com/library/muse-glimmer-1.5) | Keep. It is the most capable model Sally has. |
+
+### Evidence
+
+[A 2026 study of a home-automation assistant](https://arxiv.org/pdf/2610.09021) tested the same job: turn a request and a list of real devices into the right action, or do nothing if the device is not there. It used 116 cases, and did not test Glimmer.
+
+| Model | Correct | Acted when it should have done nothing |
+| --- | ---: | ---: |
+| Qwen 3.5 2B | 62.1% | 66.7% |
+| Qwen 3.5 4B | 50.9% | Rarely, but it also did nothing on 72.7% of valid requests |
+| Gemma 4 E2B | 56.0% | 87.2% |
+| Gemma 4 E4B | 81.9% | About 21% (counted from the paper's sub-groups) |
+| Gemma 4 12B | 95.7% | About 5% (counted from the paper's sub-groups) |
+
+The device list there was over 20,000 tokens. Sally's largest is about 3,000, so the smaller models may do better here. That is a reason to test them, not to assume it.
+
+- **Avoid Gemma 4 E4B as the default.** Its download is only 1.1 GB smaller than the 12B, and it acted wrongly far more often. An always-on app cannot afford that.
+- **Worth one benchmark run:** [LFM3 1.7B](https://ollama.com/library/lfm3), about 1.1 GB and built for tool calling. No comparable accuracy result was found, and it has its own licence.
+- **Memory:** Glimmer and the 12B together need about 26 GB before macOS and other apps. On a 32 GB Mac, treat them as alternatives.
+
+### Prompt size matters as much as model size
+
+Models read the screen description before they answer. Published Mac figures for reading speed are about [650 tokens a second for Gemma 4 E4B on a base M4](https://latlas.dev/en/benchmarks/mac-mini-m4-24gb), [227 for the 12B on an M4 Pro](https://omlx.ai/benchmarks/performance/a4cpsa8e) and [540 for the 12B on an M4 Max](https://omlx.ai/benchmarks/performance/a15cnaop).
+
+At those speeds a full 3,000-token screen would take the 12B about 13 seconds on an M4 Pro, or 5.6 on an M4 Max, if nothing is already loaded. Glimmer is about 2.3 times larger, so it should be slower still and could pass Sally's 12-second limit. These are estimates from other people's machines and software.
+
+So before changing models:
+
+1. Send the 10–15 most relevant controls, not 60.
+2. Put the screen before the request, so it can be loaded while the user is speaking.
+3. Skip the second "am I done?" call when the result is already verified.
+
+### How to decide
+
+Run `Scripts/IntentBench.swift` on each model, with three additions: support for models other than Glimmer (the prompt format is Glimmer's own), full-size screens, and requests for controls that are not there. Switch single-step screen requests to the 12B only if it makes no more wrong actions than Glimmer and is at least twice as fast.
 
 ## Corrections to the overview
 
@@ -75,10 +136,10 @@ Make Sally fast and predictable for a narrow set of commands before making it sm
 | --- | --- | --- | --- |
 | 1 | Timing and outcome log for each command, with no private content | S | Every failure names the stage that failed |
 | 2 | Safety fixes, correction parsing, no queued chatter | S | Every example above is a passing test |
-| 3 | Hold-to-talk, plus longer waits after open-ended phrases | S–M | Split commands and accidental triggers are measured on recorded human speech |
+| 3 | Always-on rules above: ignore unrecognised speech, shorter waits for complete commands, longer after open-ended phrases | S–M | Split commands and accidental triggers are measured on recorded human speech |
 | 4 | Remove continuous capture and the pixel-change rule | S | No idle captures; prepared controls are used in at least 90% of named clicks |
 | 5 | Prepare numbered links during speech | S | Post-speech lookups fall below 20 |
-| 6 | Extend the small model to more tools, with rules extracting names and values | M–L | It handles 80% of single-step requests with no added wrong actions |
+| 6 | Shrink the planner prompt, benchmark `gemma4:12b-it-qat` against Glimmer, then extend the small router to more actions | M–L | Small models handle 80% of single-step requests with no added wrong actions |
 | 7 | Automated tests on every push, and a signed download | M | A new user can run Sally without building it |
 
 Item 7 is cheap to start. With `ScreenLayout`, `VisionRouter`, `Glimmer` and their tests excluded, the core builds on Linux and 98 tests pass.
@@ -97,5 +158,5 @@ Item 7 is cheap to start. With `ScreenLayout`, `VisionRouter`, `Glimmer` and the
 
 ## What would most likely prove this wrong
 
-1. **Users rarely pause mid-command, or cannot hold a key.** Item 3 then drops, and finding the right target matters more.
+1. **Always-on listening keeps misfiring.** If ordinary conversation still triggers actions after item 3, Sally will need "Hey Sally" for everything, or a model trained to tell commands from conversation.
 2. **The small model cannot cover enough requests safely.** The biggest speed gain would then apply only to browser navigation. Test this on unseen phrases before investing in item 6.
