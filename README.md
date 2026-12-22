@@ -58,6 +58,8 @@ For some folder, playback and navigation requests, Sally can begin local interpr
 
 Run `zsh Scripts/intent-bench.sh --full` with local Glimmer running to score 24 synthetic requests with ten lead-ins each. This measures the planner’s first validated choice independently of speech and app execution. Run `zsh Scripts/ScreenBench/finder.sh --planner` to also exercise a real Downloads window. The latter brings Finder forward.
 
+Run `zsh Scripts/intent-bench.sh --compare gemma4:12b-it-qat` to test a smaller local planner against Glimmer. Both get Sally’s own planner instructions and output format over 104 synthetic requests: 52 on small screens, 32 on full screens with 60 controls, and 20 for things that are not on screen. The report covers right and wrong actions, speed and memory, then says whether the smaller model is good enough to replace Glimmer for one-step screen requests. Quit Sally first so it does not compete for memory. List several models to compare them together, or add `--quick` to try 18 requests. Nothing on the Mac is clicked.
+
 Run `zsh Scripts/desktop-bench.sh` for temporary file tests and `zsh Scripts/intent-bench.sh --desktop` for first-choice scoring. The interactive `zsh Scripts/ScreenBench/desktop.sh` opens a temporary Chrome profile and moves the mouse. Leave Chrome in focus until it finishes.
 
 ## Learn Mode

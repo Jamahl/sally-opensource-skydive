@@ -120,7 +120,14 @@ So before changing models:
 
 ### How to decide
 
-Run `Scripts/IntentBench.swift` on each model, with three additions: support for models other than Glimmer (the prompt format is Glimmer's own), full-size screens, and requests for controls that are not there. Switch single-step screen requests to the 12B only if it makes no more wrong actions than Glimmer and is at least twice as fast.
+```sh
+OLLAMA_HOST=127.0.0.1:11437 ollama pull gemma4:12b-it-qat
+zsh Scripts/intent-bench.sh --compare gemma4:12b-it-qat
+```
+
+This gives both models the same 104 requests, instructions and output format, and scores what Sally would do after its own checks. The 12B passes only if it makes no more wrong actions than Glimmer, gets at least as many requests right, and is at least twice as fast on full screens. The second rule matters because a model that never acts also makes no wrong actions.
+
+What it does not cover: only the first decision is scored, not multi-step tasks, screenshots or speech. The requests are invented and typed. With 104 of them, a gap of one or two is not a real difference.
 
 ## Corrections to the overview
 
