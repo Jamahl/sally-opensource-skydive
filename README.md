@@ -4,6 +4,8 @@
 
 **Version 0.30.0 · macOS 26 · Swift 6.2**
 
+[Project Overview](docs/project-overview.md) covers the goal, current evidence, development priorities and open research questions.
+
 The source is public. No open-source license has been granted.
 
 ## Try Sally
