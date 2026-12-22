@@ -105,13 +105,13 @@ The device list there was over 20,000 tokens. Sally's largest is about 3,000, so
 
 - **Avoid Gemma 4 E4B as the default.** Its download is only 1.1 GB smaller than the 12B, and it acted wrongly far more often. An always-on app cannot afford that.
 - **Worth one benchmark run:** [LFM3 1.7B](https://ollama.com/library/lfm3), about 1.1 GB and built for tool calling. No comparable accuracy result was found, and it has its own licence.
-- **Memory:** Glimmer and the 12B together need about 26 GB before macOS and other apps. On a 32 GB Mac, treat them as alternatives.
+- **Memory:** the development Mac is an M5 Pro with 48 GB, so Glimmer (19 GB) and the 12B (7.2 GB) should both stay loaded. That is about 26 GB. In a Linux test the 12B grew to 13.9 GB over a few dozen requests, which would make it about 33 GB. Memory is therefore not a reason to replace Glimmer on this Mac. Speed and accuracy decide it. Memory matters again only if Sally ships to people with smaller Macs.
 
 ### Prompt size matters as much as model size
 
 Models read the screen description before they answer. Published Mac figures for reading speed are about [650 tokens a second for Gemma 4 E4B on a base M4](https://latlas.dev/en/benchmarks/mac-mini-m4-24gb), [227 for the 12B on an M4 Pro](https://omlx.ai/benchmarks/performance/a4cpsa8e) and [540 for the 12B on an M4 Max](https://omlx.ai/benchmarks/performance/a15cnaop).
 
-At those speeds a full 3,000-token screen would take the 12B about 13 seconds on an M4 Pro, or 5.6 on an M4 Max, if nothing is already loaded. Glimmer is about 2.3 times larger, so it should be slower still and could pass Sally's 12-second limit. These are estimates from other people's machines and software.
+At those speeds a full 3,000-token screen would take the 12B about 13 seconds on an M4 Pro, or 5.6 on an M4 Max, if nothing is already loaded. Glimmer is about 2.3 times larger, so it should be slower still and could pass Sally's 12-second limit. These are estimates from other people's machines and software, and none is for the M5 Pro this project uses. Measure there before relying on them.
 
 So before changing models:
 
