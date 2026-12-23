@@ -1,5 +1,12 @@
 import Foundation
 
+public enum GuardianEdition: String, CaseIterable {
+    public static let preference = "guardianEdition"
+    case automatic = "", uk = "uk", australia = "au", us = "us", international = "international"
+
+    var site: String { self == .automatic ? "theguardian.com" : "theguardian.com/" + rawValue }
+}
+
 extension Commands {
     // Normalize only the spoken host. Paths and query strings can be case-sensitive.
     private static let destination = #/(?i)(?:(?:go to|go on|take me to|navigate to|browse to|visit|open(?: up)?|launch|load|head to) (?:the )?(?:website |site |url )?)?(.+?)(?: website)?(?: (?:in|on|using) (?:my )?(google chrome|chrome|safari|edge|brave))?(?: please)?/#
@@ -8,9 +15,8 @@ extension Commands {
         "you tube":"youtube.com", "youtube":"youtube.com", "google":"google.com",
         "reddit":"reddit.com", "wikipedia":"wikipedia.org", "github":"github.com",
         "git hub":"github.com", "gmail":"gmail.com",
-        "guardian":"theguardian.com/uk", "the guardian":"theguardian.com/uk",
-        "guardian uk":"theguardian.com/uk", "guardian australia":"theguardian.com/au",
-        "guardian us":"theguardian.com/us"]
+        "guardian uk":GuardianEdition.uk.site, "guardian australia":GuardianEdition.australia.site,
+        "guardian us":GuardianEdition.us.site, "guardian international":GuardianEdition.international.site]
 
     // An additive request preserves the current page. Reuse strict destination
     // parsing rather than guessing a domain from an arbitrary app or topic.
@@ -34,12 +40,15 @@ extension Commands {
         return requested.path.isEmpty || requested.path == "/" || actual.path == requested.path
     }
 
-    static func navigation(_ line: String) -> Action? {
+    static func navigation(_ line: String, defaults: UserDefaults = .standard) -> Action? {
         guard let match = line.wholeMatch(of: destination) else { return nil }
         let raw = String(match.1)
         let explicit = raw != line && !line.lowercased().hasPrefix("launch ")
         let site: String
-        if explicit, let alias = sites[raw.lowercased()] {
+        if explicit, ["guardian", "the guardian"].contains(raw.lowercased()) {
+            let edition = GuardianEdition(rawValue: defaults.string(forKey: GuardianEdition.preference) ?? "")
+            site = (edition ?? .automatic).site
+        } else if explicit, let alias = sites[raw.lowercased()] {
             site = alias
         } else if webURL(raw) != nil {
             site = raw

@@ -339,18 +339,31 @@ private struct Ribbon: View {
 
 private struct ProfileView: View {
     @AppStorage(VoiceWorkflow.contextKey) private var notes = ""
-    @State private var editingNotes = false
+    private enum Section { case details, notes, websites }
+    @State private var section = Section.details
+    @AppStorage(GuardianEdition.preference) private var edition = GuardianEdition.automatic
     @State private var fields = Dictionary(uniqueKeysWithValues: ProfileKey.allCases.map {
         ($0, UserDefaults.standard.string(forKey: $0.preference) ?? "")
     })
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Picker("Context", selection: $editingNotes) {
-                Text("Personal details").tag(false)
-                Text("Free-text notes").tag(true)
+            Picker("Context", selection: $section) {
+                Text("Personal details").tag(Section.details)
+                Text("Free-text notes").tag(Section.notes)
+                Text("Websites").tag(Section.websites)
             }.labelsHidden().pickerStyle(.segmented)
-            if editingNotes {
+            if section == .websites {
+                Picker("Guardian edition", selection: $edition) {
+                    Text("Website default").tag(GuardianEdition.automatic)
+                    Text("United Kingdom").tag(GuardianEdition.uk)
+                    Text("Australia").tag(GuardianEdition.australia)
+                    Text("United States").tag(GuardianEdition.us)
+                    Text("International").tag(GuardianEdition.international)
+                }
+                Text("Applies when you say “open the Guardian”. A specific edition or web address always takes priority. Saved on this Mac.")
+                    .foregroundStyle(muted).fixedSize(horizontal: false, vertical: true)
+            } else if section == .notes {
                 Text("Shared with local Glimmer for requests it interprets. Add preferences or useful background. Leave out passwords and secrets.")
                     .foregroundStyle(muted).fixedSize(horizontal: false, vertical: true)
                 TextEditor(text: $notes).font(.body).padding(6).frame(height: 135)

@@ -1,10 +1,25 @@
-import SallyCore
+import Foundation
+@testable import SallyCore
 import Testing
 
 @Suite struct ParserTests {
+    @Test func personalEdition() throws {
+        let name = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        func open(_ site: String) -> Action? { Commands.navigation("open " + site, defaults: defaults) }
+        #expect(open("the Guardian") == .visit("https://theguardian.com"))
+        defaults.set("uk", forKey: GuardianEdition.preference)
+        #expect(open("the Guardian") == .visit("https://theguardian.com/uk"))
+        #expect(open("the Guardian Australia") == .visit("https://theguardian.com/au"))
+        #expect(open("theguardian.com") == .visit("https://theguardian.com"))
+        defaults.set("invalid", forKey: GuardianEdition.preference)
+        #expect(open("Guardian") == .visit("https://theguardian.com"))
+    }
+
     @Test func additiveBrowsing() throws {
         #expect(Commands.parseSpeech("open up a new tab and browse to theguardian.com/uk") == [.shortcut("command t"), .visit("https://theguardian.com/uk")])
-        let guardian = Action.newTabVisit("https://theguardian.com/uk")
+        let guardian = Action.newTabVisit("https://theguardian.com")
         for phrase in ["open up the Guardian as well", "also open the Guardian", "open the Guardian too",
                        "can you open the Guardian in a new tab please?", "open the Guardian, as well."] {
             #expect(Commands.parseSpeech(phrase) == [guardian], Comment(rawValue: phrase))
@@ -15,7 +30,7 @@ import Testing
         #expect(Commands.addressMatches("https://www.theguardian.com/uk", requested: uk))
         #expect(!Commands.addressMatches("https://www.theguardian.com/au", requested: uk))
         #expect(!Commands.addressMatches("https://theguardian.com.example.com/uk", requested: uk))
-        #expect(Commands.parseSpeech("open the Guardian") == [.visit("https://theguardian.com/uk")])
+        #expect(Commands.parseSpeech("open the Guardian") == [.visit("https://theguardian.com")])
         #expect(Commands.parseSpeech("open theguardian.com/au as well") == [.newTabVisit("https://theguardian.com/au")])
         #expect(Commands.parseSpeech("open example dot com/News too") == [.newTabVisit("https://example.com/News")])
         #expect(Commands.parseSpeech("also open Hacker News") == [.newTabVisit("https://news.ycombinator.com")])

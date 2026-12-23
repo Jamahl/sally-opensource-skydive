@@ -121,6 +121,7 @@ extension Session {
             throw SallyError("No website result.")
         }
         let tech = "https://techmeme.com/"
+        UserDefaults.standard.register(defaults: [GuardianEdition.preference: GuardianEdition.uk.rawValue])
         let ukEdition = "https://theguardian.com/uk"
         let originalWindow = try controls.windowIdentity().element
         func expectTab(_ address: String) async throws {
