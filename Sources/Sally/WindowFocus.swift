@@ -71,12 +71,21 @@ struct WindowFocus {
         return matches[0]
     }
 
-    static func activate(_ phrase: String, from source: pid_t) async throws -> Target {
+    @MainActor static func activate(_ phrase: String, from source: pid_t) async throws -> Target {
+        let scope = DisplayReference(phrase)
+        let phrase = scope?.subject ?? phrase
         var windows = try visible()
+        if let scope {
+            guard let app = NSRunningApplication(processIdentifier: source),
+                  let origin = Target(app).focusedDisplay else { throw SallyError("Focus a window first.") }
+            let screen = try origin.destination(scope.display)
+            windows = windows.filter { $0.screen == screen }
+            guard !windows.isEmpty else { throw SallyError("No app window is visible on that display.") }
+        }
         let cursor = CGEvent(source: nil)?.location
         // Window Server may redact titles. Read only window titles via
         // Accessibility when the cheap app/position lookup cannot answer.
-        if !CGPreflightScreenCaptureAccess(), (try? select(phrase, from: windows, cursor: cursor)) == nil {
+        if !phrase.isEmpty, !CGPreflightScreenCaptureAccess(), (try? select(phrase, from: windows, cursor: cursor)) == nil {
             for index in windows.indices where windows[index].title.isEmpty {
                 try Task.checkCancellation()
                 let item = windows[index]
@@ -85,7 +94,9 @@ struct WindowFocus {
                 }
             }
         }
-        let item = windows[try select(phrase, from: windows, cursor: cursor)]
+        // Window Server returns front to back. A display alone means its top window.
+        let index = try scope != nil && phrase.isEmpty ? 0 : select(phrase, from: windows, cursor: cursor)
+        let item = windows[index]
         let element = try item.element()
         let title = element.read("AXTitle") as? String
         let changed = SallyError("Window changed. Name the window again.")
@@ -229,5 +240,62 @@ enum ChromeTabs {
             try await Task.sleep(for: .milliseconds(25))
         }
         throw SallyError("Chrome switched tabs, but I couldn’t verify the page. Check Chrome.")
+    }
+}
+
+
+extension WindowFocus {
+    @MainActor var screen: NSScreen? {
+        guard let top = NSScreen.screens.first?.frame.maxY else { return nil }
+        return NSScreen.screens.filter { $0.overlap(frame, top: top) > 0 }.max {
+            $0.overlap(frame, top: top) < $1.overlap(frame, top: top)
+        }
+    }
+
+    @MainActor static func inventory() throws -> [String] {
+        let windows = try visible()
+        let active = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        let focus = windows.first(where: { $0.pid == active })?.screen ?? NSScreen.main
+        return NSScreen.screens.flatMap { screen -> [String] in
+            let place = screen.sallyName + (screen == focus ? " (focused display)" : " (other display)")
+            return windows.filter { $0.screen == screen }.prefix(8).enumerated().map { index, item in
+                let order = index == 0 ? "front" : "behind"
+                return "\(place) · \(order) · \(item.app) at \(Int(item.frame.minX)),\(Int(item.frame.minY)) size \(Int(item.frame.width))x\(Int(item.frame.height))"
+            }
+        }
+    }
+
+    @MainActor static func answer(_ question: String, target: Target) throws -> String? {
+        let scope = DisplayReference(question)
+        let text = scope?.subject ?? question
+        if let m = text.wholeMatch(of: #/(?i)(?:where is |where['’]s |which (?:screen|display|monitor) is |is )(.+?)(?: open| on)?[?.!]?/#) {
+            let name = String(m.1)
+            let matches = try visible().filter { words($0.app) == words(name) || (words(name) == "chrome" && words($0.app) == "google chrome") }
+            let screens = matches.compactMap { $0.screen }
+            if let scope {
+                guard let origin = target.focusedDisplay else { throw SallyError("Focus a window first.") }
+                let requested = try origin.destination(scope.display)
+                return screens.contains(requested) ? "\(name) is on \(requested.sallyName)." : "I don’t see a \(name) window on \(requested.sallyName)."
+            }
+            let names = NSScreen.screens.filter { screens.contains($0) }.map(\.sallyName)
+            return names.isEmpty ? "I don’t see a \(name) window on this desktop." : name + " · " + names.joined(separator: ", ")
+        }
+        guard let scope, text.contains(#/(?i)\b(open|apps|windows|running)\b/#) else { return nil }
+        guard let origin = target.focusedDisplay else { throw SallyError("Focus a window first.") }
+        let screen = try origin.destination(scope.display)
+        let apps = try visible().filter { $0.screen == screen }.map(\.app)
+        var seen = Set<String>()
+        let list = apps.filter { seen.insert($0).inserted }.joined(separator: ", ")
+        return screen.sallyName + " · " + (list.isEmpty ? "No visible app windows" : list)
+    }
+}
+
+extension NSScreen {
+    @MainActor var sallyID: CGDirectDisplayID? {
+        (deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
+    }
+    @MainActor var sallyName: String {
+        let kind = sallyID.map { CGDisplayIsBuiltin($0) != 0 ? "built-in" : "external" } ?? "display"
+        return localizedName + " (" + kind + ")"
     }
 }

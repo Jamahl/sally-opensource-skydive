@@ -67,6 +67,22 @@ import SallyCore
                 throw SallyError("Wrong display or moved the wrong window.")
             }
             print("PASS moved only the new window across displays")
+            if CommandLine.arguments.contains("--awareness") {
+                let source = try await Target(app).locked()
+                let answer = try WindowFocus.answer("what’s open on the other screen?", target: source)
+                guard answer?.contains("Chrome") == true, try WindowFocus.inventory().contains(where: {
+                    $0.contains("other display") && $0.contains("Chrome")
+                }) else { throw SallyError("Missing window on the other screen.") }
+                guard let origin = source.focusedDisplay,
+                      let first = try WindowFocus.visible().first(where: { $0.screen != origin }),
+                      first.pid == pid, first.frame == rect else { throw SallyError("Test window obscured.") }
+                let chosen = try await WindowFocus.activate("other display", from: pid)
+                guard chosen.identity?.element == before.element, try fixture().element == before.element else {
+                    throw SallyError("Selected the wrong window.")
+                }
+                print("PASS inventory, other-display question and exact same-app window focus")
+                return
+            }
             for phrase in ["move this window to the other screen", "resize this window to 1000 by 700",
                            "move this window to the other display and maximize it", "resize it to 75 percent"] {
                 guard case .desktop(let task) = Commands.parseSpeech(phrase)?.first else { throw SallyError("Missing command") }

@@ -44,3 +44,27 @@ struct DisplayTests {
         #expect(resized.size == CGSize(width: 1080, height: 675))
     }
 }
+
+extension DisplayTests {
+    @Test func visibleAppReferences() {
+        let apps = ["Spotify", "Google Chrome"]
+        #expect(Commands.namedWindow("click Play in Spotify", apps: { apps }) == [.focusWindow("Spotify"), .click("Play")])
+        #expect(Commands.namedWindow("scroll down in Chrome", apps: { apps }) == [.focusWindow("Google Chrome"), .scroll("down")])
+        #expect(Commands.namedWindow("type click Play in Spotify", apps: { apps }) == nil)
+        #expect(Commands.namedWindow("click Play in Spotify", apps: { [] }) == nil)
+    }
+    @Test func displayReferences() {
+        #expect(Commands.parseSpeech("switch to Spotify on the other screen") == [.focusWindow("Spotify on other display")])
+        #expect(Commands.parseSpeech("click Play on the other monitor") == [.focusWindow("other display"), .click("Play")])
+        #expect(Commands.parseSpeech("click Play in Spotify on my laptop screen") == [.focusWindow("Spotify on laptop display"), .click("Play")])
+        #expect(Commands.parseSpeech("on the other screen, scroll down") == [.focusWindow("other display"), .scroll("down")])
+        #expect(Commands.parseSpeech("pause Spotify on the other screen") == [.desktop(.player(.spotify, playing: false))])
+        #expect(Commands.parseSpeech("what's open on the other screen?") == [.describeDisplay("what's open on the other screen?")])
+        #expect(Commands.parseSpeech("describe the other display") == [.describeDisplay("describe the other display")])
+        #expect(Commands.parseSpeech("where is Spotify") == [.describeDisplay("where is Spotify")])
+        #expect(Commands.parseSpeech("type click Play on the other monitor") == [.type("click Play on the other monitor")])
+        #expect(DisplayReference("other display")?.subject == "")
+        #expect(DisplayReference("Spotify on other display")?.subject == "Spotify")
+        #expect(DisplayReference("what's open on the other screen?")?.subject == "what's open")
+    }
+}

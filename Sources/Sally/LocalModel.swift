@@ -67,7 +67,14 @@ import SallyCore
 
     func describeDisplay(_ question: String, target: Target) async throws -> String {
         guard ready else { throw SallyError("Glimmer isn’t ready. Check Sally Setup.") }
-        let image = try await LiveWindow.displayImage(target)
+        var displayID: CGDirectDisplayID?
+        if let scope = DisplayReference(question) {
+            guard let origin = target.focusedDisplay, let id = try origin.destination(scope.display).sallyID else {
+                throw SallyError("I couldn’t identify that display.")
+            }
+            displayID = id
+        }
+        let image = try await LiveWindow.displayImage(target, displayID: displayID)
         let answer = try await client.plan("Describe this Mac display. " + question, app: "Desktop", controls: [], image: image)
         guard answer.actions.isEmpty, !answer.answer.isEmpty else { throw SallyError("No screen description was returned.") }
         return answer.answer

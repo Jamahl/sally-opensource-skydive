@@ -72,9 +72,7 @@ import SallyCore
                         return
                     }
                     // App names and geometry across displays only. Never retain background titles or pixels.
-                    self?.desktop = (try? WindowFocus.visible().prefix(16).map {
-                        "\($0.app) at \(Int($0.frame.minX)),\(Int($0.frame.minY)) size \(Int($0.frame.width))x\(Int($0.frame.height))"
-                    }) ?? []
+                    self?.desktop = (try? WindowFocus.inventory()) ?? []
                     if let app = NSWorkspace.shared.frontmostApplication, app != .current {
                         let target = try await Target(app).locked()
                         let frame = try await target.frame()
@@ -128,15 +126,19 @@ import SallyCore
 
     /// A display question gets one uncached image. Exclude Sally's own HUD
     /// and never reuse this broader view for clicking, typing or planning.
-    nonisolated static func displayImage(_ target: Target) async throws -> Data {
+    nonisolated static func displayImage(_ target: Target, displayID: CGDirectDisplayID? = nil) async throws -> Data {
         guard CGPreflightScreenCaptureAccess() else {
             throw SallyError("Enable Screen Recording in Sally Setup for display questions.")
         }
         let controls = MacControls(pid: target.pid)
         try controls.checkScreenAccess()
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
-        guard let point = CGEvent(source: nil)?.location,
-              let display = content.displays.first(where: { $0.frame.contains(point) }) else {
+        let point = CGEvent(source: nil)?.location
+        guard let display = content.displays.first(where: { screen in
+            if let displayID { return screen.displayID == displayID }
+            return point.map { screen.frame.contains($0) } ?? false
+        }) else {
+            if displayID != nil { throw SallyError("The requested display disconnected.") }
             throw SallyError("Move the pointer onto the display you want to inspect.")
         }
         let own = content.windows.filter { $0.owningApplication?.processID == getpid() }

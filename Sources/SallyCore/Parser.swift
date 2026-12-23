@@ -124,6 +124,7 @@ extension Commands {
         guard text.utf8.count <= 4096, text.rangeOfCharacter(from: .controlCharacters) == nil else { return nil }
         let phrase = text.trimmingCharacters(in: .whitespaces)
             .replacing(Phrase.prefix, with: "").replacing(Phrase.writingPrefix, with: "")
+        if let scoped = displayActions(phrase, parseOne: { parse($0, spoken: spoken) }) { return scoped }
         if let edit = AddressEdit(phrase, spoken: spoken) { return [.editAddress(edit)] }
         if let tab = existingChromeTab(phrase) { return [tab] }
         if let exact = common[phrase.replacing(Phrase.sentenceEnd, with: "").lowercased()] { return [exact] }

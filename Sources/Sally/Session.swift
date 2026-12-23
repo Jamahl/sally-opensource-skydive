@@ -342,7 +342,14 @@ private extension Action {
             }
             direct = [.dismissNotification("", id: previous.id)]
         } else {
-            let parsed = listening ? (preview.actions(for: input) ?? Commands.parseSpeech(input)) : Commands.parse(input)
+            let base = listening ? (preview.actions(for: input) ?? Commands.parseSpeech(input)) : Commands.parse(input)
+            let parsed: [Action]?
+            if case .desktop(.player) = base?.first { parsed = base }
+            else {
+                parsed = Commands.namedWindow(input, apps: {
+                    (try? WindowFocus.visible().map(\.app)) ?? []
+                }) ?? base
+            }
             // A generic selection parse can mistake structural instructions for literal text.
             if model.ready, let parsed, parsed.count == 1, case .selectText(let text) = parsed.first,
                text.contains(#/(?i)\bparagraph\b/#), TextSpan(text) == nil, !text.contains(#/["“”]/#) {
@@ -655,7 +662,10 @@ private extension Action {
                 default: try await Task.sleep(for: .milliseconds(60))
                 }
             }
-            if index > 0 { target.cached = nil }
+            if index > 0 {
+                target.cached = nil
+                if case .focusWindow = actions[index - 1] { try await check(target) }
+            }
             guard (index == 0 && actions.allSatisfy(\.isAppScoped)) || currentTarget()?.pid == target.pid else {
                 throw SallyError("Focus changed. Stopped before the next action.")
             }
@@ -687,8 +697,12 @@ private extension Action {
                 try showBanner(banner, target: target)
                 return
             case .describeDisplay(let question):
+                if let answer = try WindowFocus.answer(question, target: target) {
+                    if !continueQueue(after: target) { show("Displays", answer, duration: 10) }
+                    return
+                }
                 reasoning = true
-                if question.contains(#/\b(?:top|upper)[ -]right\b/#),
+                if DisplayReference(question) == nil, question.contains(#/\b(?:top|upper)[ -]right\b/#),
                    let banner = try? await NotificationControls().upperRightBanner() {
                     try showBanner(banner, target: target)
                     return

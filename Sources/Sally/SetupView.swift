@@ -285,7 +285,7 @@ struct SetupView: View {
         ("Mouse", "“Click where the mouse is”   ·   “Right click”   ·   “Drag 7 to 12” on the grid"),
         ("Multi-step goals", "“Put Perth as my city and show me the preview”   ·   “Open Safari and find the latest news about Perth”"),
         ("Ask Glimmer", "“Use Sam Rivera and sam at example dot org as the contact details”"),
-        ("Visual help", "“Describe my whole screen” checks the display under the pointer once. Other visual tasks use the active window."),
+        ("Visual help", "“Describe my whole screen” checks the display under the pointer once. Say “Describe the other screen” or “What’s open on my external monitor?” to choose a display."),
         ("Review", "“confirm” runs the preview. “cancel” dismisses it. Check the target before confirming."),
         ("Finish", "“stop listening”   ·   Double Escape")
     ]

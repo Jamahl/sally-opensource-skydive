@@ -106,7 +106,7 @@ public enum Commands {
             if id != nil { return "Dismiss the notification just read" }
             return query.isEmpty ? "Dismiss the visible notification" : "Dismiss the \(query) notification"
         case .readNotification(let query): return query.isEmpty ? "Read the visible notification" : "Read the \(query) notification"
-        case .describeDisplay: return "Describe the display under the pointer"
+        case .describeDisplay: return "Check the requested display"
         case .input(let field, let value):
             return (value == nil ? "Dictate into " : "Enter text in ") + (field ?? "the input box")
         case .cursorLink: return "Open the link under the cursor"

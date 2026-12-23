@@ -146,7 +146,7 @@ extension Target {
     }
 }
 
-private extension NSScreen {
+extension NSScreen {
     @MainActor func destination(_ display: WindowPlacement.Display) throws -> NSScreen {
         if display == .current { return self }
         let candidates = NSScreen.screens.filter { screen in
