@@ -57,15 +57,42 @@ public enum ActionPolicy {
         "Return key", "Command W", "Command Q", "Other restricted shortcuts",
         "Mixed command sequences", "Model-generated actions", "File changes"
     ]
-    public static let clickWords = "send submit post publish pay buy order purchase checkout book confirm delete remove erase trash share invite transfer allow install accept unsubscribe clear reset sign agree discard empty join approve place save".split(separator: " ").map(String.init)
+    public static let clickWords = "send submit post publish pay buy order purchase checkout book confirm delete remove erase trash share invite transfer allow install accept unsubscribe clear reset sign agree discard empty join approve place save merge deploy replace overwrite block revoke uninstall wipe logout deactivate withdraw donate".split(separator: " ").map(String.init) + clickPhrases
+    /// Ordinary words alone, consequential together.
+    private static let clickPhrases = ["log out", "log off", "sign off", "shut down", "restart now", "report spam", "report abuse", "close account",
+        "cancel subscription", "cancel membership", "cancel plan", "cancel order", "cancel booking"]
 
     public static func needsReview(_ actions: [Action], planned: Bool, request: String = "",
-                                   defaults: UserDefaults = .standard) -> Bool {
+                                   app: String? = nil, defaults: UserDefaults = .standard) -> Bool {
         let disabled = Set(defaults.stringArray(forKey: preference) ?? [])
-        return !rules(actions, planned: planned, request: request).subtracting(disabled).isEmpty
+        return !rules(actions, planned: planned, request: request, app: app).subtracting(disabled).isEmpty
     }
 
-    public static func rules(_ actions: [Action], planned: Bool, request: String = "") -> Set<String> {
+    /// Pass the app in front so text and Return get a review before they reach a shell.
+    public static func rules(_ actions: [Action], planned: Bool, request: String = "", app: String? = nil) -> Set<String> {
+        let shell: Set<String> = entersTerminal(actions, app: app) ? ["Terminal and automation apps"] : []
+        return shell.union(actionRules(actions, planned: planned, request: request))
+    }
+
+    /// True when a step would put text into, or press Return in, a terminal or automation app.
+    public static func entersTerminal(_ actions: [Action], app: String?) -> Bool {
+        var front = app
+        for action in actions {
+            switch action {
+            case .focusWindow("under the cursor"), .focusWindow("left"), .focusWindow("right"): break
+            case .launch(let name), .focusWindow(let name): front = name
+            case .visit, .browserVisit, .chromeTab, .folder, .settings, .bluetooth: front = nil
+            // Open dictation shows a draft and waits for “done” before typing.
+            case .type, .input(_, .some), .fill, .form, .personal, .search, .replaceText, .fieldReturn,
+                 .shortcut("return"), .shortcut("command v"), .shortcut("command option shift v"):
+                if let front, restrictedApp(front) { return true }
+            default: break
+            }
+        }
+        return false
+    }
+
+    private static func actionRules(_ actions: [Action], planned: Bool, request: String) -> Set<String> {
         if !planned, actions.count == 2, case .launch(let name) = actions[0],
            !restrictedApp(name), case .type = actions[1] { return [] }
         if actions.allSatisfy({ action in
@@ -116,8 +143,8 @@ public enum ActionPolicy {
         return rules
     }
 
-    private static func restrictedApp(_ name: String) -> Bool {
-        name.range(of: #"(?i)terminal|iterm|console|script editor|automator|shell|warp|ghostty"#, options: .regularExpression) != nil
+    static func restrictedApp(_ name: String) -> Bool {
+        name.range(of: #"(?i)terminal|iterm|console|script editor|automator|shell|warp|ghostty|\bkitty\b|alacritty|wezterm|\bhyper\b"#, options: .regularExpression) != nil
     }
 
     private static func individualRules(_ action: Action) -> Set<String> {
@@ -130,7 +157,8 @@ public enum ActionPolicy {
         case .closeWindow: return ["Close window"]
         case .click(let label), .findClick(let label), .setControl(let label, _):
             let words = Set(label.lowercased().split { !$0.isLetter && !$0.isNumber && $0 != "_" }.map(String.init))
-            return words.intersection(clickWords)
+            let phrase = " " + label.lowercased().split { !$0.isLetter && !$0.isNumber && $0 != "_" }.joined(separator: " ") + " "
+            return words.intersection(clickWords).union(clickPhrases.filter { phrase.contains(" " + $0 + " ") })
         case .shortcut(let keys):
             let immediate = ["tab","shift tab","control tab","control shift tab","command t","command shift t",
                              "command n","command l","command [","command ]","command r","command =","command -",

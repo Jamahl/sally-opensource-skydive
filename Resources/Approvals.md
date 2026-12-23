@@ -8,15 +8,17 @@ By default Sally asks for “confirm” or “cancel” before the actions below
 
 • Turning Bluetooth on or off, closing a whole window, running a named app menu command, or dragging between grid cells.
 
-• Opening an app whose name contains Terminal, iTerm, Console, Script Editor, Automator, Shell, Warp or Ghostty. The match ignores case.
+• Opening an app whose name contains Terminal, iTerm, Console, Script Editor, Automator, Shell, Warp, Ghostty, Kitty, Alacritty, WezTerm or Hyper. The match ignores case.
 
-• Clicking, finding and clicking, or setting a checkbox or switch when the spoken label contains any of these whole words, ignoring case. Send, submit, post, publish, pay, buy, order, purchase, checkout, book, confirm, delete, remove, erase, trash, share, invite, transfer, allow, install, accept, unsubscribe, clear, reset, sign, agree, discard, empty, join, approve, place, save. An unexpected sensitive label found during matching can stop the click and ask you to name it explicitly.
+• Typing, pasting, filling a field or pressing Return while one of those apps is in front. This includes Return in a focused field. Open dictation is the exception. It shows a draft and types it after you say “done”, and Return still needs review. Sally cannot recognise a terminal panel inside another app, such as a code editor.
+
+• Clicking, finding and clicking, or setting a checkbox or switch when the spoken label contains any of these whole words or phrases, ignoring case. Send, submit, post, publish, pay, buy, order, purchase, checkout, book, confirm, delete, remove, erase, trash, share, invite, transfer, allow, install, accept, unsubscribe, clear, reset, sign, agree, discard, empty, join, approve, place, save, merge, deploy, replace, overwrite, block, revoke, uninstall, wipe, logout, deactivate, withdraw, donate, log out, log off, sign off, shut down, restart now, report spam, report abuse, close account, and cancel followed by subscription, membership, plan, order or booking. An unexpected sensitive label found during matching can stop the click and ask you to name it explicitly.
 
 • Every supported keyboard shortcut outside the immediate list below. This includes Return outside an editable field, Command W, Command Q, Option Delete and the screenshot shortcut. “Close this tab” has its own immediate action. “Press Command W” can close a document.
 
 ## Immediate keyboard shortcuts
 
-“Press Enter on the input box” requires a focused editable field. A standalone “press Enter” also skips review there. Return may send a message or submit a form. The Return rule still applies to plain Return in workflows, sequences and model plans.
+“Press Enter on the input box” requires a focused editable field. A standalone “press Enter” also skips review there, except in terminal and automation apps. Return may send a message or submit a form. The Return rule still applies to plain Return in workflows, sequences and model plans.
 
 Plain keys — Tab, Shift Tab, Escape, Space, arrows, Page Up, Page Down, Home, End and Delete.
 
@@ -48,4 +50,4 @@ The planner can use local Accessibility labels, visible text and optional active
 
 Reading or dismissing a specific visible macOS notification runs immediately. “Close it” just after a notification read refers to that banner for 12 seconds. Sally can only use a single-banner dismissal. The notification’s other actions, such as installing an update, are separate.
 
-Play and pause, direct typing, direct form fills, inserting saved details, clipboard editing, ordinary web navigation and individual pointer clicks normally run immediately. Direct cursor or grid clicks and numbered links do not inspect the consequences of the target. A click can submit something. No automatic rule catches every sensitive action. Stop listening when you are not giving commands.
+Play and pause, direct typing outside terminal apps, direct form fills, inserting saved details, clipboard editing, ordinary web navigation and individual pointer clicks normally run immediately. Direct cursor or grid clicks and numbered links do not inspect the consequences of the target. A click can submit something. No automatic rule catches every sensitive action. Stop listening when you are not giving commands.

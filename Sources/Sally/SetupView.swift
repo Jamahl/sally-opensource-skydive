@@ -402,7 +402,7 @@ private struct ApprovalSettings: View {
             ForEach(ActionPolicy.groups, id: \.self) { rule in row(rule) }
             Divider()
             Text("Click labels").font(.headline)
-            Text("Match individual words in a control’s name.").foregroundStyle(muted)
+            Text("Match whole words or phrases in a control’s name.").foregroundStyle(muted)
             ForEach(ActionPolicy.clickWords, id: \.self) { word in row(word) }
         }.font(.system(size: 13))
     }

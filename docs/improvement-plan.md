@@ -42,8 +42,8 @@ Make Sally fast and predictable for a narrow set of commands before making it sm
 
 | Defect | Evidence | Fix |
 | --- | --- | --- |
-| The overview's own correction example fails. "Click the first… actually the second link" becomes a click on a control called "first… actually the second". | Ran the parser | Resolve corrections before parsing, with tests for each form |
-| Pauses split commands. "Search for the best", pause, "decision models" searches for "the best" straight away, then sends "decision models" to the planner. | Parser run. Default wait is 320 ms (`SpeechEngine.swift:297`). | Wait 600–700 ms after open-ended search and typing phrases. Join fragments. |
+| **Fixed.** The overview's own correction example failed. "Click the first… actually the second link" becomes a click on a control called "first… actually the second". | Ran the parser | Resolve corrections before parsing, with tests for each form |
+| **Partly fixed.** Search and typing phrases, and phrases ending mid-sentence, now wait 0.65 s. A longer pause still splits them, and fragments are not joined. Pauses split commands. "Search for the best", pause, "decision models" searches for "the best" straight away, then sends "decision models" to the planner. | Parser run. Default wait is 320 ms (`SpeechEngine.swift:297`). | Wait 600–700 ms after open-ended search and typing phrases. Join fragments. |
 | Speech during a planner task is queued and run afterwards, up to 12 items, even if it was conversation. | `Session.swift:357-364` | Queue only recognised commands |
 | After a planner click, any change to visible labels or text counts as proof, including an unrelated ticker. A click that changes nothing visible is reported as unverified after 2 s, which invites a repeat. | `ObservedWindow.swift`, `evidence`; `MacGoal.swift:211-222` | Define the expected result for each action |
 | The app is fixed when speech starts, but the window is not. A dialog that appears mid-sentence can receive the click. | `Session.swift:369`, `Target.swift:44` | Fix the window at the start of speech |
@@ -53,13 +53,13 @@ Make Sally fast and predictable for a narrow set of commands before making it sm
 
 | Defect | Evidence | Fix |
 | --- | --- | --- |
-| With Terminal already in front, "type …" then "press enter" can run a shell command with no review. | "Type" has no approval rule (ran it). Return skips review in a focused field (`Session.swift:416`). Not tried on a Mac. | Always review typing and Return in terminal apps |
-| "Click merge pull request", "replace", "deploy", "log out" and "block" need no review. | Ran the approval rules | Extend the list, or review anything not known to be harmless |
+| **Fixed**, except for terminal panels inside other apps such as code editors. With Terminal already in front, "type …" then "press enter" can run a shell command with no review. | "Type" has no approval rule (ran it). Return skips review in a focused field (`Session.swift:416`). Not tried on a Mac. | Always review typing and Return in terminal apps |
+| **Fixed for these labels.** "Click merge pull request", "replace", "deploy", "log out" and "block" need no review. | Ran the approval rules | Extend the list, or review anything not known to be harmless |
 | Everyday speech acts. Of 66 phrases written for this review, 33 would act at once and 32 would go to the planner. The set deliberately includes short, command-like phrases, so this is not a real-world rate. | Parser run; the wake phrase is optional (`Session.swift:120`) | See [Always-on listening](#always-on-listening) |
 
 ### Speed work that defeats itself
 
-- **Prepared controls are thrown away.** Any pixel change marks the prepared list as stale (`LiveWindow.swift:21`, `Session.swift:372`). With an assumed 350 ms capture cycle and a 356 ms wait, the list survived 0% of the time on a moving page and 27% with a blinking caret. Granting Screen Recording can therefore make clicks slower. The code already re-checks the chosen control before pressing, so this rule can go.
+- **Fixed for named clicks, fills and focus; not yet timed on a Mac.** **Prepared controls are thrown away.** Any pixel change marks the prepared list as stale (`LiveWindow.swift:21`, `Session.swift:372`). With an assumed 350 ms capture cycle and a 356 ms wait, the list survived 0% of the time on a moving page and 27% with a blinking caret. Granting Screen Recording can therefore make clicks slower. The code already re-checks the chosen control before pressing, so this rule can go.
 - **"Click the second link" never uses prepared work.** It always scans after speech ends (`MacControls.swift:1119`).
 - **The big model is loaded at launch only** and is kept for 15 minutes. The first request after that may exceed the 12 s limit, fail, and make the next one fail too (`LocalModel.swift:77-88`). Load time is an estimate.
 - **The planner prompt puts the request before the screen contents.** Reversing that would let Sally preload the screen while the user is still talking.
@@ -158,10 +158,10 @@ What it does not cover: only the first decision is scored, not multi-step tasks,
 
 | # | Change | Size | Done when |
 | --- | --- | --- | --- |
-| 1 | Timing and outcome log for each command, with no private content | S | Every failure names the stage that failed |
-| 2 | Safety fixes, correction parsing, no queued chatter | S | Every example above is a passing test |
+| 1 | **Built, needs a Mac run.** Timing and outcome log for each command, with no private content (`zsh Scripts/command-report.sh`) | S | Every failure names the stage that failed |
+| 2 | **Safety fixes and corrections built.** Queued chatter is still open | S | Every example above is a passing test |
 | 3 | Always-on rules above: ignore unrecognised speech, shorter waits for complete commands, longer after open-ended phrases | S–M | Split commands and accidental triggers are measured on recorded human speech |
-| 4 | Remove continuous capture and the pixel-change rule | S | No idle captures; prepared controls are used in at least 90% of named clicks |
+| 4 | Remove continuous capture. **The pixel-change rule is gone for named controls** | S | No idle captures; prepared controls are used in at least 90% of named clicks |
 | 5 | Prepare numbered links during speech | S | Post-speech lookups fall below 20 |
 | 6 | Shrink the planner prompt, benchmark `gemma4:12b-it-qat` against Glimmer, then extend the small router to more actions | M–L | Small models handle 80% of single-step requests with no added wrong actions |
 | 7 | Automated tests on every push, and a signed download | M | A new user can run Sally without building it |

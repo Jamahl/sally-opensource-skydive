@@ -6,7 +6,6 @@ extension Commands {
         static let prefix = #/(?i)^(?:(?:can|could|would) you )?(?:please )?/#
         // Strip only lead-ins preceding a command verb. Never rewrite its payload.
         static let leadIn = #/(?i)^(?:(?:hey|okay|ok),? +)?(?:(?:can|could|would) you (?:mind )?)?(?:please )?(?:just |go ahead and )?(?=click|tap|press|open|close|scroll|go |pause|play|resume|switch|refresh|turn|set |search|highlight|select|type|write|enter|dictate|fill|put |copy|paste|don['’]t|do not|not )/#
-        static let revisedRank = #/(?i)(.+?)[,.]? (?:actually,? (?:make that |i mean )?|i mean |no,? make that )(?:the )?([a-z]+|[0-9]+(?:st|nd|rd|th)?)(?: one)?[.!?]?/#
         static let browserBoundary = #/(?i)^((?:open|launch|switch to) (?:(?:google )?chrome|safari|edge|brave)|(?:open )?(?:a )?new tab) +(?=(?:go to|navigate to|visit|click|scroll|open|search for) )/#
         static let browserSequence = #/(?i)(?:open|launch|switch to) ((?:google )?chrome|safari|edge)(?:[,.;]? (?:and )?(?:then )?)(?:open |create |make )?(?:a )?new (tab|window)[.!?]?/#
         static let browserAction = #/(?i)(?:(?:open(?: up)?|create|make|start|give me) )?(?:a |another |one more )?(?:new )?(?:browser )?(tab|window)(?: (?:in|on) ((?:google )?chrome|safari|edge))?(?: please)?[.!?]?/#
@@ -95,10 +94,12 @@ extension Commands {
            text.wholeMatch(of: #/(?i)(?:(?:can|could|would) you )?(?:please )?(?:open (?:touch me|tetch meme)|(?:go to|visit|navigate to|open) take meme(?:\.com| dot com))(?: please)?[.?!]?/#) != nil {
             return navigation("open Techmeme").map { [$0] }
         }
-        if let revision = text.wholeMatch(of: Phrase.revisedRank),
-           let original = revision.1.wholeMatch(of: Phrase.ordinal),
-           linkPosition(original.2) != nil, let rank = linkPosition(revision.2) {
-            return [.webLink(rank, order: linkOrder(original.1 ?? original.3))]
+        if !text.contains(Phrase.literal) {
+            switch Correction(text, parse: { parse($0, spoken: true) }) {
+            case .command(let settled): return parse(settled, spoken: true)
+            case .unclear: return nil
+            case .none: break
+            }
         }
         if let direct = parse(text, spoken: true) { return direct }
         guard text.utf8.count <= 4096,

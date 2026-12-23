@@ -197,7 +197,7 @@ extension GoalRequest {
             case .open:
                 guard (mentions(value) || (value.lowercased() == "google chrome" && mentions("chrome"))),
                       let parsed = Commands.parse("open " + value),
-                      parsed.count == 1, case .launch(let app) = parsed.first, !app.contains(#/(?i)terminal|iterm|console|script editor|automator|shell|warp|ghostty/#)
+                      parsed.count == 1, case .launch(let app) = parsed.first, !ActionPolicy.restrictedApp(app)
                 else { throw SallyError("Only open an app named by the user.") }
                 action = .launch(app)
             case .visit:

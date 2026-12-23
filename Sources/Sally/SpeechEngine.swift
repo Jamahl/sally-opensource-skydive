@@ -9,6 +9,8 @@ final class SpeechEngine {
     var onAudio: ((AVAudioPCMBuffer, Double) -> Void)?
     var onPartial: (String) -> Void = { _ in }
     var onCommand: (String) -> Void = { _ in }
+    /// The last voiced audio before the current command.
+    private(set) var lastVoice: ContinuousClock.Instant?
     var onLevel: (Double) -> Void = { _ in }
     var onError: (String) -> Void = { _ in }
 
@@ -172,6 +174,7 @@ final class SpeechEngine {
                     let text = String(result.text.characters).trimmingCharacters(in: .whitespacesAndNewlines)
                     pause.update(partial: result.isFinal ? nil : text)
                     if result.isFinal {
+                        self.lastVoice = pause.lastVoice
                         if !text.isEmpty { self.onCommand(text) }
                     } else {
                         self.onPartial(text)
@@ -266,6 +269,13 @@ final class SpeechEndpoint: Sendable {
         "cancel", "show grid", "hide grid", "open google chrome", "open chrome", "open safari"
     ]
 
+    private static let openEnded = #/^(?:hey[, ]+sally[, ]+)?(?:(?:can|could|would) you )?(?:please )?(?:search (?:(?:the web|online|this \w+) )?for|google (?!chrome)|look up|find (?:a|an|the|me|some|out)|type|write|dictate|enter|insert|fill|paste)\b/#
+    // “Click on the”, “go to” or “click send, actually” is still being said.
+    private static let midPhrase = #/\b(?:the|a|an|and|or|then|to|for|of|with|from|my|your|called|actually|i mean|no make that)$/#
+
+    /// When the speaker was last heard. Used only to measure delay.
+    var lastVoice: ContinuousClock.Instant? { detector.withLock { $0.lastVoice } }
+
     func update(partial: String?) {
         let delay = partial.map(Self.delay) ?? 0.32
         detector.withLock { $0.threshold = delay }
@@ -274,15 +284,15 @@ final class SpeechEndpoint: Sendable {
     private static func delay(for partial: String) -> Double {
         let text = partial.lowercased().trimmingCharacters(in: .punctuationCharacters)
         if shortCommands.contains(text) { return 0.16 }
+        // Queries and typed text have no natural end. A pause mid-phrase must not run half of it.
+        if text.contains(openEnded) || text.contains(midPhrase) { return 0.65 }
         // The recognizer often withholds the last word of navigation commands until finalization.
         switch text {
         case "open a new", "open new", "scroll", "next", "previous": return 0.28
-        case "click", "open", "search", "search for": return 0.44
+        case "click", "open", "search": return 0.44
         default: break
         }
         let words = text.split(separator: " ")
-        if words.count <= 2, let first = words.first,
-           ["type", "enter", "write", "dictate", "fill", "paste"].contains(first) { return 0.44 }
         // Ordinals can still acquire a section. Do not dispatch an
         // unqualified main-feed click during a pause before the qualifier.
         if ["click","open","select","tap","follow"].contains(words.first ?? "") {
@@ -291,7 +301,7 @@ final class SpeechEndpoint: Sendable {
                 "fourth","fifth","article","link","story","headline","result"].contains(last) { return 0.46 }
         }
         // Give the speaker a chance to finish a correction such as “click send … actually don't”.
-        if let last = words.last, ["send", "submit", "delete", "buy", "pay", "publish", "actually"].contains(last) {
+        if let last = words.last, ["send", "submit", "delete", "buy", "pay", "publish"].contains(last) {
             return 0.44
         }
         return 0.32
@@ -315,6 +325,7 @@ private nonisolated struct SilenceDetector {
     private var quiet = 0.0
     var voiced = 0.0
     var threshold = 0.32
+    private(set) var lastVoice: ContinuousClock.Instant?
     var ready: Bool { quiet >= threshold && voiced >= 0.06 }
 
     mutating func observe(db: Double, duration: Double) -> Bool {
@@ -323,6 +334,7 @@ private nonisolated struct SilenceDetector {
         if db > min(-35, max(-52, noise + 8)) {
             quiet = 0
             voiced += duration
+            lastVoice = .now
             return false
         }
         quiet += duration

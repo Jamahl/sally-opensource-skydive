@@ -49,5 +49,5 @@ if [[ "${1:-}" == --model ]]; then
 fi
 say -v Samantha -o work/checks/form.aiff "Type blue shoes into the search box and then fill username with Sam underscore Lee. [[slnc 1000]] Fill email with Sam at example dot com. [[slnc 1000]] Click preview. [[slnc 1100]] Click show more in the side bar. [[slnc 1700]]"
 cat Sources/Sally/{ScreenRegion,MacControls,TextSpan,AppCommand,SpatialClick,IconGlyph}.swift Scripts/AXFixture.swift Scripts/FormCheck.swift > work/checks/main.swift
-swiftc work/checks/main.swift Sources/SallyCore/{Command,Parser,Plan,SystemCommands,DesktopCommands,Navigation}.swift Sources/Sally/SpeechEngine.swift -o work/checks/form
+swiftc work/checks/main.swift Sources/SallyCore/*.swift Sources/Sally/SpeechEngine.swift -o work/checks/form
 work/checks/form work/checks/form.aiff

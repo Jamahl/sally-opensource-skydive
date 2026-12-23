@@ -27,10 +27,27 @@
         precondition(silence(0.05))
         speak("open a new tab and go to")
         precondition(!endpoint.consume(), "Speech resumed while the callback was queued")
-        precondition(!silence(0.30))
-        precondition(silence(0.04) && endpoint.consume())
+        precondition(!silence(0.60), "“go to” is unfinished")
+        precondition(silence(0.06) && endpoint.consume())
 
-        for phrase in ["click", "Click Send", "click delete", "click submit", "type blue", "fill name", "search for"] {
+        for phrase in ["search for", "Search for the best", "can you search the web for local AI", "type blue", "type a quick note",
+                       "fill name", "find the cheapest flight", "click on the", "click send actually", "open safari and"] {
+            speak(phrase)
+            precondition(!silence(0.60), "Premature end of \(phrase)")
+            precondition(silence(0.06) && endpoint.consume())
+        }
+        // The rest of the query arrives after a short pause and stays in one command.
+        speak("search for the best")
+        precondition(!silence(0.50) && !endpoint.consume())
+        speak("search for the best decision models")
+        precondition(!silence(0.60) && silence(0.06) && endpoint.consume())
+
+        for phrase in ["google chrome", "click Preview", "find next", "zoom in", "press enter"] {
+            speak(phrase)
+            precondition(silence(0.33) && endpoint.consume(), "Unneeded wait after \(phrase)")
+        }
+
+        for phrase in ["click", "Click Send", "click delete", "click submit"] {
             speak(phrase)
             precondition(!silence(0.40), "Premature end of \(phrase)")
             precondition(silence(0.05) && endpoint.consume())
@@ -45,7 +62,8 @@
         precondition(silence(0.18))
         endpoint.update(partial: "new tab and")
         precondition(!endpoint.consume(), "A revision supersedes a queued short-command endpoint")
-        precondition(silence(0.16) && endpoint.consume())
+        precondition(!silence(0.16), "“new tab and” is unfinished")
+        precondition(silence(0.32) && endpoint.consume())
         print("Verified adaptive pauses, noise rejection, resumed speech and partial revisions.")
     }
 }

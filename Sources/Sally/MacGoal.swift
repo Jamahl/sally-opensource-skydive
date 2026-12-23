@@ -46,7 +46,7 @@ import SallyCore
                 return result
             },
             perform: { move, step in
-                if ActionPolicy.needsReview([move.action], planned: true, request: self.goal) {
+                if ActionPolicy.needsReview([move.action], planned: true, request: self.goal, app: self.target.name) {
                     try await review(move.action, self.target)
                 }
                 try Task.checkCancellation()

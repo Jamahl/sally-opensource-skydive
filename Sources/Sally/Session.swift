@@ -48,6 +48,8 @@ private extension Action {
     private var dictation: (target: Target, field: InputDestination, format: String?)?
     @Published private(set) var draft = ""
     private var queued = [String]()
+    private var timing: CommandTimer?
+    private let log = CommandLog()
     private var typedTarget: Target?
     private let preview = SpeechPreview()
     private var spokenTarget: Target?
@@ -65,6 +67,16 @@ private extension Action {
         forgetClick = Task { [weak self] in
             do { try await Task.sleep(until: anchor.expires, clock: .continuous) } catch { return }
             self?.lastClick = nil
+        }
+    }
+
+    // Timing and outcome only. The record has no text, names or targets.
+    private func finishTiming(_ outcome: CommandRecord.Outcome) {
+        guard let record = timing?.finish(outcome) else { return }
+        timing = nil
+        guard UserDefaults.standard.object(forKey: CommandLog.preference) as? Bool ?? true else { return }
+        Task { [log] in
+            do { try await log.append(record) } catch { NSLog("Sally couldn’t save command timing") }
         }
     }
 
@@ -121,7 +133,7 @@ private extension Action {
         if case .message = phase, !command.isEmpty { prepareForInput() }
         if final {
             if command.isEmpty { clearSpeech(); return }
-            handleCommand(command)
+            handleCommand(command, heard: speech.lastVoice)
         } else {
             partial = command
             prepare(command)
@@ -219,6 +231,7 @@ private extension Action {
     }
 
     private func clearCurrent() {
+        finishTiming(.cancelled)
         clearSpeech()
         reasoning = false
         preparingDictation = false
@@ -264,21 +277,27 @@ private extension Action {
             goalReview = nil
             self.pending = nil
             timeout?.cancel()
+            timing?.resume()
             phase = .busy("Checking target", pending.target.name)
             continuation.resume()
             return
         }
+        var approved = timing
+        approved?.resume()
+        timing = nil
         clearCurrent()
+        timing = approved
         phase = .busy("Running", pending.target.name)
         work = Task {
             do {
                 try await check(pending.target)
-                try await execute(pending.actions, from: pending.target)
+                try await execute(pending.actions, from: pending.target, reviewed: true)
             } catch { handleFailure(error) }
         }
     }
 
-    private func handleCommand(_ text: String, target: Target? = nil) {
+    private func handleCommand(_ text: String, target: Target? = nil, heard: ContinuousClock.Instant? = nil) {
+        let received = ContinuousClock.now
         partial = ""
         let raw = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !raw.isEmpty else { return }
@@ -367,11 +386,20 @@ private extension Action {
         // An explicit new command supersedes an unconfirmed plan.
         if pending != nil && direct == nil { reset(); show("Cancelled", "Give a new command."); return }
         let started = target ?? spokenTarget ?? currentTarget()
-        // A scroll, tab change or overlay can invalidate the tree within its normal time limit.
         var state = interrupt ? nil : preview.snapshot(for: started)
-        if let snapshot = state, model.screen.revision.predatesCurrentView(snapshot.created) { state = nil }
+        // Named clicks, fills and focus re-check the chosen control on the live screen and scan
+        // again if it moved, changed or is covered. An unrelated change, like a blinking caret,
+        // must not discard their list. Other uses have no such check and need a current view.
+        let rechecked = switch direct?.first {
+        case .click, .fill, .focus: true
+        default: false
+        }
+        if !rechecked, let snapshot = state, model.screen.revision.predatesCurrentView(snapshot.created) { state = nil }
         let prediction = direct == nil ? preview.takePrediction(for: input) : nil
         clearCurrent()
+        timing = CommandTimer(heard: heard, start: received)
+        timing?.prepared = state != nil
+        if let direct { timing?.decide(workflow == nil ? .direct : .workflow, direct) }
         if direct == nil, input.wholeMatch(of: #/(?i)(?:(?:can|could|would) you )?(?:please )?search(?: the web| online)? for[.!?]?/#) != nil {
             prediction?.cancel()
             show("Search", "Include the search terms, like “search for local AI”.", error: true)
@@ -413,10 +441,11 @@ private extension Action {
                 default: break
                 }
                 if let direct {
-                    if workflow == nil, direct == [.shortcut("return")], await active.editingField() {
+                    if workflow == nil, direct == [.shortcut("return")],
+                       !ActionPolicy.entersTerminal(direct, app: active.name), await active.editingField() {
                         try Task.checkCancellation()
                         try await execute([.fieldReturn], from: active)
-                    } else if ActionPolicy.needsReview(direct, planned: false) {
+                    } else if ActionPolicy.needsReview(direct, planned: false, app: active.name) {
                         let locked = try await active.locked()
                         try await review(direct, target: locked)
                     } else {
@@ -449,7 +478,8 @@ private extension Action {
                 } else { proposed = nil }
                 try Task.checkCancellation()
                 if let proposed {
-                    let reviewNeeded = ActionPolicy.needsReview([proposed], planned: true, request: input)
+                    let reviewNeeded = ActionPolicy.needsReview([proposed], planned: true, request: input, app: active.name)
+                    timing?.decide(.router, [proposed])
                     if proposed.opensFinder && !reviewNeeded {
                         try await execute([proposed], from: active)
                         return
@@ -470,8 +500,10 @@ private extension Action {
     }
 
     private func runGoal(_ input: String, in active: Target) async throws {
+        timing?.choose(.planner)
         let watchdog = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(90)) } catch { return }
+            self?.finishTiming(.failed)
             self?.reset()
             self?.show("Stopped", "Task timed out. Check the last change.", error: true)
         }
@@ -491,6 +523,7 @@ private extension Action {
         }, review: { action, target in
             try await self.check(target)
             try await withCheckedThrowingContinuation { continuation in
+                self.timing?.pause()
                 self.goalReview = continuation
                 self.pending = ([action], target)
                 self.phase = .review(target.name, [action])
@@ -500,7 +533,11 @@ private extension Action {
         try Task.checkCancellation()
         try await check(runner.target)
         if let action = runner.lastVerified { record(action, in: runner.target) }
-        if result.needsInput { show("Needs input", result.message, duration: 12) }
+        timing?.count(steps: result.actions)
+        if result.needsInput {
+            finishTiming(.asked)
+            show("Needs input", result.message, duration: 12)
+        }
         else if !continueQueue(after: runner.target) {
             let title = result.actions == 0 ? "Muse Glimmer" : "Sally · " + String(result.actions) + (result.actions == 1 ? " step" : " steps")
             show(title, result.message, duration: 12)
@@ -541,6 +578,7 @@ private extension Action {
 
     private func continueQueue(after target: Target) -> Bool {
         guard !queued.isEmpty else { return false }
+        finishTiming(.done)
         guard let active = currentTarget(), active.pid == target.pid else {
             show("Stopped", "Focus changed before the next command.", error: true)
             return true
@@ -565,6 +603,7 @@ private extension Action {
 
     private func review(_ actions: [Action], target: Target) async throws {
         try await check(target)
+        timing?.pause()
         pending = (actions, target)
         phase = .review(target.name, actions)
         dismiss(after: 25)
@@ -587,7 +626,8 @@ private extension Action {
         recent = (target.pid, summary, .now + .seconds(45))
     }
 
-    private func execute(_ actions: [Action], from initial: Target, chosenTab: ChromeTabs.Tab? = nil) async throws {
+    private func execute(_ actions: [Action], from initial: Target, chosenTab: ChromeTabs.Tab? = nil,
+                         reviewed: Bool = false) async throws {
         try Task.checkCancellation()
         reasoning = false
         let start = ContinuousClock.now
@@ -620,6 +660,11 @@ private extension Action {
             if case .search(let query) = requested, !target.isBrowser {
                 action = .fill("Search", query)
             } else { action = requested }
+            // A pointer or window switch can land in a terminal after the first check.
+            if !reviewed, ActionPolicy.entersTerminal([action], app: target.name),
+               ActionPolicy.needsReview([action], planned: false, app: target.name) {
+                throw SallyError("\(target.name) can run what you type. Say the command again to review it.")
+            }
             let previous = lastClick
             remember(nil)
             if actions.count > 1 { phase = .busy(target.name, Commands.describe(action)) }
@@ -694,6 +739,7 @@ private extension Action {
                     target = try await ChromeTabs.activate(query, number: number, expected: chosenTab, from: target.pid)
                 } catch let matches as ChromeTabs.Choices {
                     tabChoices = matches
+                    finishTiming(.asked)
                     show("Which of \(matches.tabs.count) Chrome tabs?", matches.message, duration: 12)
                     return
                 }
@@ -726,6 +772,7 @@ private extension Action {
                     work = nil
                     preparingDictation = false
                     dictation = (locked, field, name)
+                    finishTiming(.done)
                     phase = .dictating(field.name)
                     while dictation != nil && !queued.isEmpty { handleDictation(queued.removeFirst()) }
                     return
@@ -762,6 +809,7 @@ private extension Action {
                     try await check(locked)
                     if previous?.window == locked.identity { remember(previous) }
                     choices = (matches, locked.pid)
+                    finishTiming(.asked)
                     if !continueQueue(after: locked) {
                         show("Which “\(matches.name)”?", matches.localizedDescription, duration: 12)
                     }
@@ -828,6 +876,7 @@ private extension Action {
     }
 
     private func show(_ title: String, _ detail: String, error: Bool = false, duration: Double = 5) {
+        finishTiming(error ? .failed : .done)
         reasoning = false
         preparingDictation = false
         work = nil

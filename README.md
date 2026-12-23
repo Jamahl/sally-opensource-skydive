@@ -54,6 +54,8 @@ Try “center this window”, “snap this window to the left half”, “hover 
 
 Try “open the latest PDF in Downloads” or “create a folder called Projects in Documents”. Latest means most recently modified. File operations cover direct children of Desktop, Documents, Downloads, Pictures, Movies and Music. File changes have a separate approval setting. Existing destinations, aliases and symbolic link sources are rejected.
 
+Correct yourself mid-command and Sally uses the final choice: “click the first, actually the second link” or “open Safari, I mean Chrome”. Typed and dictated text keeps your exact words. After a search or typing phrase, or one ending in a word like “the” or “to”, Sally waits about two thirds of a second for the rest. Other commands wait about a third of a second or less, or up to half a second when a phrase could easily continue.
+
 For some folder, playback and navigation requests, Sally can begin local interpretation during a pause in speech. A changed transcript discards the prediction. Only a final command can trigger an action. For follow-ups, Sally can pass a short description of the previous action to the planner in the same app for 45 seconds. This hint excludes typed values, URLs, clipboard text and control names. Stopping listening clears it.
 
 Run `zsh Scripts/intent-bench.sh --full` with local Glimmer running to score 24 synthetic requests with ten lead-ins each. This measures the planner’s first validated choice independently of speech and app execution. Run `zsh Scripts/ScreenBench/finder.sh --planner` to also exercise a real Downloads window. The latter brings Finder forward.
@@ -69,6 +71,10 @@ Open **Learn Mode** in Setup or from the menu bar. Explain your goal, perform th
 Reviewed examples are stored under `~/Library/Application Support/Sally/Lessons`. Use **Saved lessons** to find or delete them. A saved lesson provides training examples for later analysis. **Create workflow** separately saves a reviewed phrase and direct commands for immediate use through Sally’s normal approval rules.
 
 Tool preferences use local counts by app and task category from verified planner steps and supported single-action examples in saved lessons. They guide future choices. You can disable or clear them in Learn Mode. Counts are separate from saved lesson files.
+
+## Command timing
+
+Sally records how long each command took and how it ended in `~/Library/Application Support/Sally/commands.jsonl`. The file stays on your Mac, under about 512 KB. It holds times, the kind of action, such as “click”, and the stage reached. It never holds spoken text, app names, control names or typed values. Run `zsh Scripts/command-report.sh` for a summary. To turn recording off, run `defaults write local.sally.voice commandLog -bool false`.
 
 ## Privacy and control
 
