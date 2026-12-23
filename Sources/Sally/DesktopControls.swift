@@ -6,6 +6,15 @@ extension Target {
     @MainActor func desktop(_ task: DesktopTask) async throws -> Target {
         try Task.checkCancellation()
         switch task {
+        case .spotifyPlaylist(let name):
+            let spotify = try await Launcher.open("Spotify")
+            let active = try await spotify.locked()
+            let row = try await active.spotifyRow { lines, bounds in
+                try PlaylistRow.library(name, in: lines, window: bounds)
+            }
+            try await active.checkSpotifyHit(row.point)
+            try MacControls(pid: active.pid).postClick(at: row.point)
+            return spotify
         case .track(let rank):
             let active = try await locked()
             try await active.playSpotifyTrack(rank)
@@ -403,7 +412,7 @@ extension Target {
 
 
 private extension Target {
-    func playlistTarget(_ rank: Int) async throws -> PlaylistRow {
+    func spotifyRow(_ locate: ([PlaylistRow.Line], CGRect) throws -> PlaylistRow) async throws -> PlaylistRow {
         guard NSRunningApplication(processIdentifier: pid)?.bundleIdentifier == MusicPlayer.spotify.bundle else {
             throw SallyError("Bring the Spotify playlist forward first.")
         }
@@ -413,14 +422,12 @@ private extension Target {
             throw SallyError("Couldn’t read Spotify’s playlist.")
         }
         let lines = try ScreenLayout.recognizedLines(image: data, frame: bounds, accurate: true)
-        guard let row = PlaylistRow.locate(rank, in: lines, window: bounds) else {
-            throw SallyError("Show track \(rank) with the Title and Album columns visible in Spotify.")
-        }
+        let row = try locate(lines, bounds)
         // Recheck the row pixels after OCR. Scrolling or changing playlists must cancel the click.
         let current = try await LiveWindow.pixels(self, frame: bounds)
         let scale = CGFloat(image.width) / bounds.width
         let region = CGRect(x: (row.point.x - bounds.minX) * scale - 260 * scale,
-                            y: (row.point.y - bounds.minY - 20) * scale, width: 280 * scale, height: 40 * scale).integral
+                            y: (row.point.y - bounds.minY - 20) * scale, width: 280 * scale, height: 40 * scale).integral.intersection(CGRect(x: 0, y: 0, width: image.width, height: image.height))
         func patch(_ image: CGImage) -> Data? {
             guard let crop = image.cropping(to: region) else { return nil }
             return NSBitmapImageRep(cgImage: crop).representation(using: .png, properties: [:])
@@ -431,9 +438,7 @@ private extension Target {
         return row
     }
 
-    @MainActor func playSpotifyTrack(_ rank: Int) async throws {
-        let row = try await playlistTarget(rank)
-        let point = row.point
+    @MainActor func checkSpotifyHit(_ point: CGPoint) async throws {
         var hit: AXUIElement?
         var owner: pid_t = 0
         guard let window = identity, try await locked().identity == window,
@@ -443,7 +448,17 @@ private extension Target {
             throw SallyError("The Spotify row is covered or the window changed.")
         }
         try Task.checkCancellation()
-        try await MouseGrid().perform(.doubleClick, from: point, to: nil, pid: pid)
+    }
+
+    @MainActor func playSpotifyTrack(_ rank: Int) async throws {
+        let row = try await spotifyRow { lines, bounds in
+            guard let row = PlaylistRow.locate(rank, in: lines, window: bounds) else {
+                throw SallyError("Show track \(rank) with the Title and Album columns visible in Spotify.")
+            }
+            return row
+        }
+        try await checkSpotifyHit(row.point)
+        try await MouseGrid().perform(.doubleClick, from: row.point, to: nil, pid: pid)
         // Read the actual playing track. Never retry a click when verification fails.
         let script = NSAppleScript(source: """
         tell application id "com.spotify.client"

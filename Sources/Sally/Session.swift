@@ -12,7 +12,7 @@ enum Phase: Equatable {
 private extension Action {
     var isAppScoped: Bool {
         switch self {
-        case .folder, .desktop(.player), .desktop(.browserWindow): true
+        case .folder, .desktop(.spotifyPlaylist), .desktop(.player), .desktop(.browserWindow): true
         case .launch: true
         default: false
         }
@@ -373,7 +373,8 @@ private extension Action {
         } else {
             let base = listening ? (preview.actions(for: input) ?? Commands.parseSpeech(input)) : Commands.parse(input)
             let parsed: [Action]?
-            if case .desktop(.player) = base?.first { parsed = base }
+            if case .desktop(.spotifyPlaylist) = base?.first { parsed = base }
+            else if case .desktop(.player) = base?.first { parsed = base }
             else {
                 parsed = Commands.namedWindow(input, apps: {
                     (try? WindowFocus.visible().map(\.app)) ?? []

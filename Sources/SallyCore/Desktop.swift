@@ -70,6 +70,7 @@ public enum DesktopTask: Equatable, Sendable {
     case player(MusicPlayer, playing: Bool)
     case browserWindow(String)
     case track(Int)
+    case spotifyPlaylist(String)
 
     public var description: String {
         switch self {
@@ -80,12 +81,17 @@ public enum DesktopTask: Equatable, Sendable {
         case .place(let placement): "Position focused window · " + placement.display.rawValue + " display"
         case .file(let task): task.description
         case .player(let app, let playing): (playing ? "Play " : "Pause ") + app.rawValue
+        case .spotifyPlaylist(let name): "Open Spotify playlist “" + name + "”"
         case .track(let rank): "Play track " + String(rank) + " in the open Spotify list"
         case .browserWindow(let app): "New " + app + " window on the focused display"
         }
     }
 
     static func parse(_ text: String) -> Self? {
+        if let request = text.wholeMatch(of: #/(?i)(?:open(?: up)?|show(?: me)?|go to|bring up) (?:the |my )?(?:(.+?) playlist|playlist (?:called |named )?(.+?)) (?:on|in) spot[ -]?if[ -]?[iy](?: please)?/#),
+           let name = request.1 ?? request.2, name.count <= 120 {
+            return .spotifyPlaylist(String(name))
+        }
         if let match = text.wholeMatch(of: #/(?i)(play|pause|resume|unpause)(?: (?:the |my |some )?(?:music|audio|playback|song|track))? (?:on |in |from )?(?:the |my )?(spot[ -]?if[ -]?[iy]|apple[ -]?music)(?: playback| music| app)?(?: for me)?(?: please)?/#) {
             let player: MusicPlayer = match.2.lowercased().hasPrefix("spot") ? .spotify : .music
             return .player(player, playing: match.1.lowercased() != "pause")

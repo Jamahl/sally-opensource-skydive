@@ -242,7 +242,7 @@ struct SetupView: View {
         ("Recent actions", "“Show recent commands”   ·   “Clear recent commands”"),
         ("Follow-ups", "“Highlight the second paragraph” then “Now the next one”"),
         ("My context", "“Enter my name”   ·   “Enter my email into the email field”"),
-        ("Spotify", "“Play the first song in this playlist”   ·   “Play track number 3” with the track list visible"),
+        ("Spotify", "“Open my gym playlist on Spotify” with the playlist visible in Your Library   ·   “Play track number 3”"),
         ("Playback", "“Play video”   ·   “Pause the video”   ·   “Resume playback”"),
         ("App navigation", "“Go back”   ·   “Go forward”   ·   “Take me back one screen”"),
         ("Multiple steps", "“Open Chrome, go to Techmeme, then click the first main link”"),

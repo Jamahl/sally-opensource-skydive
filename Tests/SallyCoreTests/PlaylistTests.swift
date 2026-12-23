@@ -14,6 +14,29 @@ struct PlaylistTests {
         #expect(Commands.parseSpeech("play Spotify") == [.desktop(.player(.spotify, playing: true))])
     }
 
+    @Test func libraryNavigation() throws {
+        let action = Action.desktop(.spotifyPlaylist("podcast"))
+        for phrase in ["open podcast playlist on spotify", "open my podcast playlist in Spotify", "show me the playlist called podcast on Spotify"] {
+            #expect(Commands.parseSpeech(phrase) == [action])
+            #expect(Commands.parse(phrase) == [action])
+        }
+        #expect(!ActionPolicy.needsReview([action], planned: false))
+        #expect(Commands.parseSpeech("type open podcast playlist on spotify") == [.type("open podcast playlist on spotify")])
+        func line(_ title: String, _ x: Int, _ y: Int) -> PlaylistRow.Line {
+            (title, CGRect(x: x, y: y, width: 70, height: 16))
+        }
+        let box = CGRect(x: 0, y: 0, width: 1200, height: 900)
+        let base = [line("Your Library", 28, 90), line("Podcasts", 118, 140),
+                    line("Podcast", 83, 200), line("Podcast • Someone", 83, 222)]
+        let list = base + [line("Podcasts", 83, 541), line("Playlist • Me", 83, 565)]
+        #expect(try PlaylistRow.library("podcast", in: list, window: box).point == CGPoint(x: 118, y: 549))
+        #expect(throws: SallyError.self) { try PlaylistRow.library("podcast", in: base, window: box) }
+        let duplicate = list + [line("Podcasts", 83, 605), line("Playlist • Someone", 83, 629)]
+        #expect(throws: SallyError.self) { try PlaylistRow.library("podcast", in: duplicate, window: box) }
+        let exact = list + [line("Podcast", 83, 605), line("Playlist • Someone", 83, 629)]
+        #expect(try PlaylistRow.library("podcast", in: exact, window: box).point.y == 613)
+    }
+
     @Test func rows() {
         func line(_ text: String, _ x: Int, _ y: Int) -> PlaylistRow.Line {
             (text, CGRect(x: x, y: y-7, width: 14, height: 14))

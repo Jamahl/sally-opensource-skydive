@@ -7,6 +7,36 @@ public struct PlaylistRow: Equatable, Sendable {
     public let point: CGPoint
     public typealias Line = (text: String, frame: CGRect)
 
+    /// Library filter chips and episodes can have the same title as a playlist.
+    /// Require a playlist subtitle directly below the name in the library column.
+    public static func library(_ name: String, in lines: [Line], window: CGRect) throws -> Self {
+        func key(_ text: String) -> String {
+            text.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).joined(separator: " ")
+        }
+        guard let header = lines.first(where: { key($0.text) == "your library" && $0.frame.minX < window.minX + window.width * 0.25 }) else {
+            throw SallyError("Expand Your Library in Spotify so I can see the playlist names.")
+        }
+        let wanted = key(name)
+        let rows = lines.filter { title in
+            let h = title.frame.height
+            let x = title.frame.minX - header.frame.minX
+            guard h > 0, x > h, x < 7*h, title.frame.minY > header.frame.maxY,
+                  window.contains(title.frame), !wanted.isEmpty else { return false }
+            let label = key(title.text)
+            guard label == wanted || label == wanted + "s" || wanted == label + "s" else { return false }
+            return lines.contains { sub in
+                let dy = sub.frame.midY - title.frame.midY
+                return dy > 0.7*h && dy < 2.1*h && abs(sub.frame.minX - title.frame.minX) < h &&
+                    key(sub.text).split(separator: " ").first == "playlist"
+            }
+        }
+        let exact = rows.filter { key($0.text) == wanted }
+        let matches = exact.isEmpty ? rows : exact
+        guard let row = matches.first else { throw SallyError("Scroll to “" + name + "” in Spotify’s Your Library and try again.") }
+        guard matches.count == 1 else { throw SallyError("Multiple Spotify playlists match “" + name + "”.") }
+        return Self(title: row.text, point: CGPoint(x: row.frame.midX, y: row.frame.midY))
+    }
+
     public static func locate(_ rank: Int, in lines: [Line], window: CGRect) -> Self? {
         let headers = lines.filter { $0.text.lowercased() == "title" }
         guard headers.count == 1, let header = headers.first else { return nil }

@@ -99,7 +99,7 @@ public enum ActionPolicy {
            !restrictedApp(name), case .type = actions[1] { return [] }
         if actions.allSatisfy({ action in
             switch action {
-            case .desktop(.fullScreen), .desktop(.player), .desktop(.track), .desktop(.browserWindow): return !planned
+            case .desktop(.fullScreen), .desktop(.player), .desktop(.track), .desktop(.spotifyPlaylist), .desktop(.browserWindow): return !planned
             case .desktop(.gesture(.hover, let name, _)):
                 return request.localizedCaseInsensitiveContains(name)
             case .playback(let playing):

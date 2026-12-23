@@ -41,6 +41,7 @@ public struct RecentCommands: Sendable {
         case .desktop(.player(let player, _)):
             subject = .player(player)
             summary = Commands.describe(action)
+        case .desktop(.spotifyPlaylist): summary = "Opened a Spotify playlist"
         case .desktop(.track(let n)):
             subject = .player(.spotify)
             summary = "Played Spotify track " + String(n)
