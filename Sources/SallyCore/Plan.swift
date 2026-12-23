@@ -57,10 +57,11 @@ public enum ActionPolicy {
         "Return key", "Command W", "Command Q", "Other restricted shortcuts",
         "Mixed command sequences", "Model-generated actions", "File changes"
     ]
-    public static let clickWords = "send submit post publish pay buy order purchase checkout book confirm delete remove erase trash share invite transfer allow install accept unsubscribe clear reset sign agree discard empty join approve place save merge deploy replace overwrite block revoke uninstall wipe logout deactivate withdraw donate".split(separator: " ").map(String.init) + clickPhrases
+    public static let clickWords = "send submit post publish pay buy order purchase checkout book confirm delete remove erase trash share invite transfer allow install accept unsubscribe clear reset sign agree discard empty join approve place save merge deploy replace overwrite block revoke uninstall wipe logout signout deactivate terminate restart withdraw donate".split(separator: " ").map(String.init) + clickPhrases
     /// Ordinary words alone, consequential together.
-    private static let clickPhrases = ["log out", "log off", "sign off", "shut down", "restart now", "report spam", "report abuse", "close account",
-        "cancel subscription", "cancel membership", "cancel plan", "cancel order", "cancel booking"]
+    private static let clickPhrases = ["log out", "log off", "sign off", "shut down", "check out", "force push", "report spam", "report abuse", "close account",
+        "cancel subscription", "cancel membership", "cancel plan", "cancel order", "cancel booking",
+        "cancel reservation", "cancel flight", "cancel appointment"]
 
     public static func needsReview(_ actions: [Action], planned: Bool, request: String = "",
                                    app: String? = nil, defaults: UserDefaults = .standard) -> Bool {
@@ -144,7 +145,7 @@ public enum ActionPolicy {
     }
 
     static func restrictedApp(_ name: String) -> Bool {
-        name.range(of: #"(?i)terminal|iterm|console|script editor|automator|shell|warp|ghostty|\bkitty\b|alacritty|wezterm|\bhyper\b"#, options: .regularExpression) != nil
+        name.range(of: #"(?i)terminal|i ?term\b|iterm|console|script ?(?:editor|debugger)|automator|shell|warp|ghostt?y|(?:^|\.)kitty\b|alacritty|wez ?term|\bhyper\b|\btabby\b|termius|\brio\b"#, options: .regularExpression) != nil
     }
 
     private static func individualRules(_ action: Action) -> Set<String> {
@@ -158,7 +159,10 @@ public enum ActionPolicy {
         case .click(let label), .findClick(let label), .setControl(let label, _):
             let words = Set(label.lowercased().split { !$0.isLetter && !$0.isNumber && $0 != "_" }.map(String.init))
             let phrase = " " + label.lowercased().split { !$0.isLetter && !$0.isNumber && $0 != "_" }.joined(separator: " ") + " "
-            return words.intersection(clickWords).union(clickPhrases.filter { phrase.contains(" " + $0 + " ") })
+            return words.intersection(clickWords).union(clickPhrases.filter {
+                // “Cancel my subscription” means the same as “cancel subscription”.
+                phrase.contains(" " + $0 + " ") || ($0.hasPrefix("cancel ") && words.isSuperset(of: $0.split(separator: " ").map(String.init)))
+            })
         case .shortcut(let keys):
             let immediate = ["tab","shift tab","control tab","control shift tab","command t","command shift t",
                              "command n","command l","command [","command ]","command r","command =","command -",

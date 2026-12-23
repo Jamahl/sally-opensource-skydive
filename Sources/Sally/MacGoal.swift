@@ -6,6 +6,8 @@ import SallyCore
     let goal: String
     var previousAction: String?
     private(set) var lastVerified: Action?
+    /// Called with each chosen step before any review.
+    var willAct: ((Action) -> Void)?
     private(set) var target: Target
     private let model: LocalModel
     private let grid: MouseGrid
@@ -46,7 +48,8 @@ import SallyCore
                 return result
             },
             perform: { move, step in
-                if ActionPolicy.needsReview([move.action], planned: true, request: self.goal, app: self.target.name) {
+                self.willAct?(move.action)
+                if ActionPolicy.needsReview([move.action], planned: true, request: self.goal, app: self.target.policyName) {
                     try await review(move.action, self.target)
                 }
                 try Task.checkCancellation()

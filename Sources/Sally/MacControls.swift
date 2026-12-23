@@ -907,7 +907,9 @@ struct MacControls {
             let candidates = result.targets.filter { !fieldOnly || !browser || $0.label.onPage }
             let match = try? ControlLabel.index(of: name, among: candidates.map(\.label), fieldOnly: fieldOnly)
             let current = match.map { candidates[$0] }
-            if !result.complete || !result.panels.isEmpty || current.map({ candidate in
+            // A new dialog or menu can leave the old control uncovered, but it takes keyboard focus.
+            let refocused = asElement(app.read("AXFocusedUIElement")) != result.focused
+            if refocused || !result.complete || !result.panels.isEmpty || current.map({ candidate in
                 guard let frame = candidate.label.frame, !frame.isEmpty,
                       let hit = atPoint(CGPoint(x: frame.midX, y: frame.midY),
                                         fieldOnly: candidate.label.role == "field", systemWide: true) else { return false }

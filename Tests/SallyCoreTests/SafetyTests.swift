@@ -4,7 +4,8 @@ import Testing
 struct SafetyTests {
     private let rule = "Terminal and automation apps"
 
-    @Test(arguments: ["Terminal", "iTerm2", "Warp", "Ghostty", "kitty", "Script Editor"])
+    @Test(arguments: ["Terminal", "iTerm2", "Warp", "Ghostty", "kitty", "Script Editor", "Tabby",
+                      "ターミナル com.apple.Terminal", "i term", "キティ net.kovidgoyal.kitty"])
     func textAndReturnNeedReviewInATerminal(_ app: String) {
         let risky: [Action] = [.type("rm -r notes"), .shortcut("return"), .fieldReturn, .shortcut("command v"),
                                .input(field: nil, value: "ls"), .fill("Search", "ls"), .personal(.email, field: nil)]
@@ -17,7 +18,7 @@ struct SafetyTests {
     }
 
     @Test func ordinaryAppsAreUnchanged() {
-        for app in ["Notes", "Google Chrome", "Mail"] {
+        for app in ["Notes", "Google Chrome com.google.Chrome", "Mail", "Hello Kitty Island", "Determinate"] {
             #expect(!ActionPolicy.needsReview([.type("hello")], planned: false, app: app))
             #expect(!ActionPolicy.entersTerminal([.fieldReturn], app: app))
         }
@@ -33,7 +34,8 @@ struct SafetyTests {
     }
 
     @Test(arguments: ["merge pull request", "deploy", "replace", "replace all", "log out", "Log Out…", "block",
-                      "uninstall", "shut down", "cancel subscription", "report spam"])
+                      "uninstall", "shut down", "cancel subscription", "Cancel my subscription", "Cancel flight",
+                      "Signout", "Restart…", "Check out", "Force push", "report spam"])
     func consequentialClicksNeedReview(_ label: String) {
         #expect(ActionPolicy.needsReview([.click(label)], planned: false))
         #expect(ActionPolicy.needsReview(Commands.parseSpeech("click " + label) ?? [], planned: false))

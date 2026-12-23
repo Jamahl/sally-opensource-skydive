@@ -100,6 +100,7 @@ import SallyCore
         var state = try controls.scan(in: controls.windowIdentity(), budget: idle ? 0.08 : 1.2)
         if idle && !state.complete { return nil }
         state.prefetched = true
+        state.focused = asElement(controls.app.read("AXFocusedUIElement"))
         return state
     }
 

@@ -28,6 +28,35 @@ struct CommandLogTests {
         #expect(CommandTimer(heard: zero + .seconds(1), start: zero).finish(.done, at: zero).listening == nil)
     }
 
+    @Test func onlyTheFirstDecisionCounts() {
+        var timer = CommandTimer(start: zero)
+        timer.pause(at: zero + .milliseconds(100))
+        timer.resume(at: zero + .milliseconds(5100))
+        timer.decide(.router, [.scroll("down")], at: zero + .milliseconds(5200))
+        timer.decide(.planner, [.closeTab], at: zero + .milliseconds(5250))
+        let record = timer.finish(.done, at: zero + .milliseconds(5300))
+        #expect(record.understanding == 200 && record.acting == 100 && record.total == 300)
+        #expect(record.action == "scroll" && record.route == .router)
+        // A missing app hands the command to the planner, which decides again.
+        timer.choose(.planner)
+        #expect(timer.undecided && timer.finish(.failed, at: zero + .seconds(6)).stage == .understanding)
+        timer.decide(.planner, [.click("Preview")], at: zero + .seconds(6))
+        #expect(timer.finish(.failed, at: zero + .seconds(7)).stage == .acting)
+    }
+
+    @Test func keepsRecordsAfterAnInterruptedWrite() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".jsonl")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try Data("{\"date\":\"20".utf8).write(to: url)
+        try await CommandLog(url: url).append(CommandTimer().finish(.done))
+        #expect(CommandLog.load(from: url).count == 1)
+    }
+
+    @Test func medianUsesTheMiddleOfAnEvenCount() {
+        let records = [100, 900].map { CommandTimer(start: zero).finish(.done, at: zero + .milliseconds($0)) }
+        #expect(CommandLog.summary(records).split(separator: "\n").last?.contains(" 500 ") == true)
+    }
+
     @Test func neverStoresContent() throws {
         let secret = "zebra"
         let actions: [Action] = [.type(secret), .click(secret), .fill(secret, secret), .search(secret), .visit(secret), .launch(secret),

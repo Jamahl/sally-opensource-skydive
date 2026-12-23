@@ -18,6 +18,8 @@ struct Target {
 
     private var controls: MacControls { MacControls(pid: pid, expected: identity, cached: cached) }
     var isBrowser: Bool { controls.browser }
+    /// The display name can be translated. The bundle identifier still names a terminal.
+    var policyName: String { name + " " + controls.bundleID }
 
     // Apps is a short-lived launcher. Spotlight owns the nonactivating
     // panel even while NSWorkspace reports the window underneath it.

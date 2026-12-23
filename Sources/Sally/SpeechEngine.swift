@@ -269,9 +269,9 @@ final class SpeechEndpoint: Sendable {
         "cancel", "show grid", "hide grid", "open google chrome", "open chrome", "open safari"
     ]
 
-    private static let openEnded = #/^(?:hey[, ]+sally[, ]+)?(?:(?:can|could|would) you )?(?:please )?(?:search (?:(?:the web|online|this \w+) )?for|google (?!chrome)|look up|find (?:a|an|the|me|some|out)|type|write|dictate|enter|insert|fill|paste)\b/#
+    private static let openEnded = #/(?:^|\b(?:and|then) )(?:hey[, ]+sally[, ]+)?(?:(?:can|could|would) you )?(?:please )?(?:search (?:(?:the web|online|this \w+|\w+) )?for|google (?!chrome)|look up|find (?:a|an|the|me|some|out)|type|write|dictate|enter|insert|fill)\b/#
     // “Click on the”, “go to” or “click send, actually” is still being said.
-    private static let midPhrase = #/\b(?:the|a|an|and|or|then|to|for|of|with|from|my|your|called|actually|i mean|no make that)$/#
+    private static let midPhrase = #/\b(?:the|a|an|and|or|then|to|for|of|with|from|my|your|called|actually|i meant?|no make that|or rather|scratch that|no wait|wait no)$|^\w+ .+ (?:no|sorry)$/#
 
     /// When the speaker was last heard. Used only to measure delay.
     var lastVoice: ContinuousClock.Instant? { detector.withLock { $0.lastVoice } }
@@ -284,6 +284,7 @@ final class SpeechEndpoint: Sendable {
     private static func delay(for partial: String) -> Double {
         let text = partial.lowercased().trimmingCharacters(in: .punctuationCharacters)
         if shortCommands.contains(text) { return 0.16 }
+        if ["paste", "enter", "google"].contains(text) { return 0.44 }
         // Queries and typed text have no natural end. A pause mid-phrase must not run half of it.
         if text.contains(openEnded) || text.contains(midPhrase) { return 0.65 }
         // The recognizer often withholds the last word of navigation commands until finalization.

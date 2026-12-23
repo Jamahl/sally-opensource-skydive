@@ -31,6 +31,7 @@ public struct CommandTimer: Sendable {
     private let heard: Instant?
     private let start: Instant
     private var decided: Instant?
+    private var waitedFirst = Duration.zero
     private var paused: Instant?
     private var waited = Duration.zero
     private var route: CommandRecord.Route?
@@ -44,9 +45,20 @@ public struct CommandTimer: Sendable {
         self.start = start
     }
 
-    public mutating func choose(_ route: CommandRecord.Route) { self.route = route }
+    public var undecided: Bool { decided == nil }
 
+    /// Hand the command to another route, which then makes its own decision.
+    public mutating func choose(_ route: CommandRecord.Route) {
+        self.route = route
+        decided = nil
+        action = nil
+        steps = 0
+    }
+
+    /// The first decision counts. Later planner steps are part of acting.
     public mutating func decide(_ route: CommandRecord.Route, _ actions: [Action], at now: Instant = .now) {
+        guard undecided else { return }
+        waitedFirst = waited
         self.route = route
         action = actions.first.map(Self.kind)
         steps = actions.count
@@ -63,7 +75,7 @@ public struct CommandTimer: Sendable {
     public func finish(_ outcome: CommandRecord.Outcome, at end: Instant = .now) -> CommandRecord {
         let waiting = waited + (paused.map { end - $0 } ?? .zero)
         let active = end - start - waiting
-        let understanding = decided.map { $0 - start }
+        let understanding = decided.map { $0 - start - waitedFirst }
         return CommandRecord(date: date, route: route, action: action, steps: steps, outcome: outcome,
                              stage: paused != nil ? .review : decided == nil ? .understanding : .acting,
                              spoken: heard != nil, prepared: prepared,
@@ -103,14 +115,16 @@ public actor CommandLog {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = .sortedKeys
-        var data = (try? Data(contentsOf: url)) ?? Data()
+        let files = FileManager.default
+        // Never replace a history that exists but can't be read.
+        var data = files.fileExists(atPath: url.path) ? try Data(contentsOf: url) : Data()
         if data.count > limit {
             let half = data.dropFirst(data.count / 2)
             data = half.firstIndex(of: 10).map { Data(half[half.index(after: $0)...]) } ?? Data()
         }
+        if let last = data.last, last != 10 { data.append(10) }
         data.append(try encoder.encode(record))
         data.append(10)
-        let files = FileManager.default
         try files.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try data.write(to: url, options: .atomic)
         try files.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
@@ -128,7 +142,9 @@ public actor CommandLog {
         guard !records.isEmpty else { return "No commands recorded yet." }
         func percentile(_ values: [Int], _ p: Double) -> String {
             guard !values.isEmpty else { return "–" }
-            return String(values.sorted()[Int((Double(values.count - 1) * p).rounded())])
+            let sorted = values.sorted(), middle = sorted.count / 2
+            if p == 0.5, sorted.count.isMultiple(of: 2) { return String((sorted[middle - 1] + sorted[middle]) / 2) }
+            return String(sorted[Int((Double(sorted.count - 1) * p).rounded())])
         }
         func row(_ cells: [String]) -> String {
             zip(cells, [18, 8, 6, 8, 11, 7, 12, 12, 9]).map { $0.padding(toLength: $1, withPad: " ", startingAt: 0) }

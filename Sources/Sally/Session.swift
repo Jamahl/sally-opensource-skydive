@@ -442,10 +442,10 @@ private extension Action {
                 }
                 if let direct {
                     if workflow == nil, direct == [.shortcut("return")],
-                       !ActionPolicy.entersTerminal(direct, app: active.name), await active.editingField() {
+                       !ActionPolicy.entersTerminal(direct, app: active.policyName), await active.editingField() {
                         try Task.checkCancellation()
                         try await execute([.fieldReturn], from: active)
-                    } else if ActionPolicy.needsReview(direct, planned: false, app: active.name) {
+                    } else if ActionPolicy.needsReview(direct, planned: false, app: active.policyName) {
                         let locked = try await active.locked()
                         try await review(direct, target: locked)
                     } else {
@@ -478,7 +478,7 @@ private extension Action {
                 } else { proposed = nil }
                 try Task.checkCancellation()
                 if let proposed {
-                    let reviewNeeded = ActionPolicy.needsReview([proposed], planned: true, request: input, app: active.name)
+                    let reviewNeeded = ActionPolicy.needsReview([proposed], planned: true, request: input, app: active.policyName)
                     timing?.decide(.router, [proposed])
                     if proposed.opensFinder && !reviewNeeded {
                         try await execute([proposed], from: active)
@@ -514,6 +514,9 @@ private extension Action {
         let runner = try await MacGoal(input, in: locked, model: model, grid: grid, previous: lastClick)
         if let recent, recent.pid == locked.pid, recent.expires > .now {
             runner.previousAction = recent.summary
+        }
+        runner.willAct = { [weak self] action in
+            if self?.timing?.undecided == true { self?.timing?.decide(.planner, [action]) }
         }
         remember(nil)
         try Task.checkCancellation()
@@ -661,9 +664,11 @@ private extension Action {
                 action = .fill("Search", query)
             } else { action = requested }
             // A pointer or window switch can land in a terminal after the first check.
-            if !reviewed, ActionPolicy.entersTerminal([action], app: target.name),
-               ActionPolicy.needsReview([action], planned: false, app: target.name) {
-                throw SallyError("\(target.name) can run what you type. Say the command again to review it.")
+            if !reviewed, ActionPolicy.entersTerminal([action], app: target.policyName),
+               ActionPolicy.needsReview([action], planned: false, app: target.policyName) {
+                // Earlier steps are done. Ask about the rest instead of starting over.
+                try await review(Array(actions[index...]), target: target.locked())
+                return
             }
             let previous = lastClick
             remember(nil)
@@ -738,6 +743,7 @@ private extension Action {
                 do {
                     target = try await ChromeTabs.activate(query, number: number, expected: chosenTab, from: target.pid)
                 } catch let matches as ChromeTabs.Choices {
+                    try Task.checkCancellation()
                     tabChoices = matches
                     finishTiming(.asked)
                     show("Which of \(matches.tabs.count) Chrome tabs?", matches.message, duration: 12)

@@ -32,7 +32,7 @@ extension Commands {
         static let addressSelection = #/(?:select|highlight|focus(?: on)?) (?:the |this |current )?(?:address bar|web address|url bar|browser address bar)(?: for me)?(?: please)?/#
         static let negativeCommand = #/(?i)^(?:(?:can|could|would) you )?(?:please )?(?:don['’]t|do not|not|no need to) (?:open|search|close|scroll|switch|reload|refresh|click|hover|double[ -]click|right[ -]click|drag|rename|create|move|go|press|tap|delete|send|submit|copy|cut|paste|select|highlight|visit|navigate)\b/#
         static let retractable = #/(?i)^(?:(?:can|could|would) (?:you|i|we) )?(?:please )?(?:open|search|close|create|get|scroll|switch|move|refresh|reload|go|click|press|tap|delete|send|submit|copy|cut|paste|select|highlight|visit|navigate|give|i need|i want)\b/#
-        static let retraction = #/(?i)\b(?:actually[,.]? (?:don['’]t|do not|cancel that|stop)|no[,]? wait|never ?mind|cancel that)[.!?]*$/#
+        static let retraction = #/(?i)\b(?:actually[,.]? (?:don['’]t|do not|cancel that|stop)|no[,]? wait|never ?mind|cancel that|scratch that|wait[,]? no)[.!?]*$/#
         static let literal = #/(?i)\b(?:type|dictate|write|enter|fill|say|called|labelled|labeled)\b/#
         static let paragraph = #/(copy|highlight|high light|select) (?:the |that )?(?:(first|opening|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|top|bottom|last|\d{1,2}(?:st|nd|rd|th)?) )?(?:(visible|main) )?paragraph(?: of text)?(?: (?:at|near|on|from) (?:the )?(top|bottom))?(?: (?:of|on|from|in) (?:the |this )?(web ?page|page|screen|(?:news )?article|story|website))?(?: to (?:my |the )?clipboard)?(?: please)?/#
         static let clipboard = #/(?i)(copy|cut|paste)(?: (?:it|that|this|here|selection|(?:the |this |that )?(?:selected |highlighted )?text|(?:the |this |that |my )selection|from (?:the |my )?clipboard|what i copied|into (?:the |this )?(?:input box|field)))?(?: please)?/#
@@ -94,12 +94,10 @@ extension Commands {
            text.wholeMatch(of: #/(?i)(?:(?:can|could|would) you )?(?:please )?(?:open (?:touch me|tetch meme)|(?:go to|visit|navigate to|open) take meme(?:\.com| dot com))(?: please)?[.?!]?/#) != nil {
             return navigation("open Techmeme").map { [$0] }
         }
-        if !text.contains(Phrase.literal) {
-            switch Correction(text, parse: { parse($0, spoken: true) }) {
-            case .command(let settled): return parse(settled, spoken: true)
-            case .unclear: return nil
-            case .none: break
-            }
+        switch Correction(text, parse: { parse($0, spoken: true) }) {
+        case .command(let settled): return parse(settled, spoken: true)
+        case .unclear: return nil
+        case .none: break
         }
         if let direct = parse(text, spoken: true) { return direct }
         guard text.utf8.count <= 4096,

@@ -31,7 +31,8 @@
         precondition(silence(0.06) && endpoint.consume())
 
         for phrase in ["search for", "Search for the best", "can you search the web for local AI", "type blue", "type a quick note",
-                       "fill name", "find the cheapest flight", "click on the", "click send actually", "open safari and"] {
+                       "fill name", "find the cheapest flight", "click on the", "click send actually", "open safari and",
+                       "new tab and search for the best", "click the first link no", "click send sorry", "click the first or rather", "search YouTube for funny cats"] {
             speak(phrase)
             precondition(!silence(0.60), "Premature end of \(phrase)")
             precondition(silence(0.06) && endpoint.consume())
@@ -42,12 +43,12 @@
         speak("search for the best decision models")
         precondition(!silence(0.60) && silence(0.06) && endpoint.consume())
 
-        for phrase in ["google chrome", "click Preview", "find next", "zoom in", "press enter"] {
+        for phrase in ["google chrome", "click Preview", "find next", "zoom in", "press enter", "paste it here", "click no"] {
             speak(phrase)
             precondition(silence(0.33) && endpoint.consume(), "Unneeded wait after \(phrase)")
         }
 
-        for phrase in ["click", "Click Send", "click delete", "click submit"] {
+        for phrase in ["paste", "enter", "google", "click", "Click Send", "click delete", "click submit"] {
             speak(phrase)
             precondition(!silence(0.40), "Premature end of \(phrase)")
             precondition(silence(0.05) && endpoint.consume())

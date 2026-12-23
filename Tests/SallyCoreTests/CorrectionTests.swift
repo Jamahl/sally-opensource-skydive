@@ -17,6 +17,14 @@ struct CorrectionTests {
         ("open Safari actually open Chrome", [.launch("Chrome")]),
         ("open safari actually chrome", [.launch("chrome")]),
         ("click Cancel, I mean Save", [.click("Save")]),
+        ("click Cancel I mean Save", [.click("Save")]),
+        ("click the first story under top stories actually the second", [.sectionLink(2, "top stories")]),
+        ("open Safari I mean Chrome", [.launch("Chrome")]),
+        ("click the first link uh actually the second", [.webLink(2)]),
+        ("click the first link um no the second link", [.webLink(2)]),
+        ("open Safari actually Chrome then go to techmeme.com", [.launch("Chrome"), .visit("https://techmeme.com")]),
+        ("click the first actually the second link then type hello", [.webLink(2), .type("hello")]),
+        ("search for cats then click the first actually the second result", [.search("cats"), .webLink(2)]),
         ("click the red button actually the blue button", [.click("blue")]),
         ("scroll down no scroll up", [.scroll("up")]),
         ("scroll down actually up", [.scroll("up")]),
@@ -46,6 +54,29 @@ struct CorrectionTests {
         ("click the best deal, no contract", [.click("best deal, no contract")]),
         ("click No, thanks", [.click("No, thanks")]),
         ("click there's no place like home", [.click("there's no place like home")]),
+        ("click the art of saying no the right way", [.click("art of saying no the right way")]),
+        ("click the EU says no the UK says yes", [.click("EU says no the UK says yes")]),
+        ("click the day I said no the story of my life", [.click("day I said no the story of my life")]),
+        ("click the good news actually the best news", [.click("good news actually the best news")]),
+        ("click the link I mean it this time", [.click("link I mean it this time")]),
+        ("click the article no wait times at the DMV", [.click("article no wait times at the DMV")]),
+        ("click the headline oh no the economy", [.click("headline oh no the economy")]),
+        ("click the EU says no the second time", [.click("EU says no the second time")]),
+        ("click the post I mean business", [.click("post I mean business")]),
+        ("open the article about scratch that itch", [.launch("the article about scratch that itch")]),
+        ("type hello scratch that", [.type("hello scratch that")]),
+        ("click the I mean it button", [.click("I mean it")]),
+        ("click the Scratch that itch button", [.click("Scratch that itch")]),
+        ("click there are apples or rather for sale", [.click("there are apples or rather for sale")]),
+        ("open love actually review", [.launch("love actually review")]),
+        ("open the Sorry app", [.launch("the Sorry app")]),
+        ("open the no code app", [.launch("the no code app")]),
+        ("open yes no maybe", [.launch("yes no maybe")]),
+        ("open Mail no thanks", [.launch("Mail no thanks")]),
+        ("search for dogs, I mean it", [.search("dogs, I mean it")]),
+        ("search for the first, actually the second amendment", [.search("the first, actually the second amendment")]),
+        ("click who won the first actually the second race", [.click("who won the first actually the second race")]),
+        ("type hello then click the first actually the second", [.type("hello then click the first actually the second")]),
         ("click no", [.click("no")]),
         ("click the no button", [.click("no")]),
         ("type the first actually the second", [.type("the first actually the second")]),
@@ -58,6 +89,8 @@ struct CorrectionTests {
     @Test func retractionsAndReviewsStillApply() {
         #expect(Commands.parseSpeech("click Send, actually don't") == [.cancel])
         #expect(Commands.parseSpeech("click the first link, no wait") == [.cancel])
+        #expect(Commands.parseSpeech("click Send I mean don't") == [.cancel])
+        #expect(Commands.parseSpeech("click Send scratch that") == [.cancel])
         let send = Commands.parseSpeech("click Cancel, I mean Send")
         #expect(send == [.click("Send")])
         #expect(ActionPolicy.needsReview(send ?? [], planned: false))
