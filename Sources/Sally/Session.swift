@@ -388,7 +388,8 @@ private extension Action {
                 do {
                     let current = target ?? spokenTarget ?? currentTarget()
                     if let current, (work == nil || reasoning), pending == nil,
-                       let followUp = try recent.followUp(input, pid: current.pid, window: {
+                       let followUp = try recent.followUp(input, pid: current.pid,
+                           bundleID: NSRunningApplication(processIdentifier: current.pid)?.bundleIdentifier, window: {
                            guard let owner = NSRunningApplication(processIdentifier: current.pid),
                                  let identity = try? MacControls(pid: current.pid).windowIdentity() else { return nil }
                            contextTarget = Target(owner, identity: identity)

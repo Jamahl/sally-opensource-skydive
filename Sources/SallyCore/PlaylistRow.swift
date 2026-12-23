@@ -15,6 +15,16 @@ public struct PlaylistRow: Equatable, Sendable {
         guard let header = lines.first(where: { key($0.text) == "your library" && $0.frame.minX < window.minX + window.width * 0.25 }) else {
             throw SallyError("Expand Your Library in Spotify so I can see the playlist names.")
         }
+        // Normalize a spoken number suffix only after literal title matching.
+        func numbered(_ text: String) -> String {
+            let words = text.split(separator: " ")
+            for count in [2, 1] where words.count > count {
+                if let n = Commands.spokenNumbers[words.suffix(count).joined(separator: " ")] {
+                    return words.dropLast(count).joined(separator: " ") + " " + String(n)
+                }
+            }
+            return text
+        }
         let wanted = key(name)
         // Rank only verified playlist rows. A near match must never outrank
         // a literal title or break a tie between two plausible candidates.
@@ -22,7 +32,7 @@ public struct PlaylistRow: Equatable, Sendable {
             if label == wanted { return 0 }
             let a = wanted.replacing(" ", with: "")
             let b = label.replacing(" ", with: "")
-            if a == b { return 1 }
+            if a == b || numbered(wanted) == numbered(label) { return 1 }
             if a == b + "s" || b == a + "s" { return 2 }
             return SpokenApp.near(a, b) ? 3 : nil
         }

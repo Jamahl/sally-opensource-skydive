@@ -87,6 +87,12 @@ extension Commands {
         return .telegramDraft(body)
     }
 
+    static func playlistFollowUp(_ line: String) -> Action? {
+        guard !line.contains(Phrase.chain), !line.contains(Phrase.retraction),
+              let title = DesktopTask.playlistName(line, inSpotify: true) else { return nil }
+        return .desktop(.spotifyPlaylist(title))
+    }
+
     // Speech repairs apply only to command slots, never to typed input or free dictation.
     public static func parseSpeech(_ raw: String) -> [Action]? {
         guard raw.utf8.count <= 4096 else { return nil }
@@ -191,7 +197,7 @@ extension Commands {
             } else if let song = cleaned.wholeMatch(of: #/(?i)play (?:song|track) (?:number )?([a-z]+|\d+)(?: (?:in|on|from) (?:this |the )?playlist)?/#),
                       let rank = linkPosition(song.1) {
                 action = .desktop(.track(rank))
-            } else if let task = DesktopTask.parse(cleaned) {
+            } else if let task = DesktopTask.parse(cleaned, inSpotify: actions.last?.opensSpotify == true) {
                 action = .desktop(task)
             } else if let site = additionalSite(cleaned) {
                 action = site
@@ -619,5 +625,15 @@ extension Commands {
                 .replacing(Phrase.period, with: "")
         }
         return text
+    }
+}
+
+private extension Action {
+    var opensSpotify: Bool {
+        switch self {
+        case .launch(let name), .focusWindow(let name): name.lowercased() == "spotify"
+        case .desktop(.spotifyPlaylist): true
+        default: false
+        }
     }
 }

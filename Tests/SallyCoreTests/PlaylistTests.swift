@@ -26,6 +26,24 @@ struct PlaylistTests {
         #expect(Commands.parseSpeech("don't open the podcats playlist on spotify") != [.desktop(.spotifyPlaylist("podcats"))])
     }
 
+    @Test func playlistInFocusedSpotify() throws {
+        var recent = RecentCommands()
+        let expected = Action.desktop(.spotifyPlaylist("gym 26"))
+        func follow(_ phrase: String, app: String = MusicPlayer.spotify.bundle) throws -> Action? {
+            try recent.followUp(phrase, pid: 23, bundleID: app, window: { nil })
+        }
+        #expect(try follow("go to gym 26 playlist") == expected)
+        recent.record(.launch("Spotify"), app: "Spotify", pid: 23)
+        #expect(try follow("Now go to the Gym 26 playlist.") == expected)
+        #expect(try follow("open my gym 26 play list") == expected)
+        #expect(try follow("go to gym 26 playlist", app: MusicPlayer.music.bundle) == nil)
+        #expect(try follow("type go to gym 26 playlist") == nil)
+        #expect(try follow("don't go to gym 26 playlist") == nil)
+        #expect(try follow("open Notes then go to gym 26 playlist") == nil)
+        #expect(Commands.parseSpeech("open spotify and go to gym 26 playlist") == [.launch("spotify"), expected])
+        #expect(Commands.parseSpeech("go to gym 26 playlist") != [expected])
+    }
+
     @Test func libraryNavigation() throws {
         let action = Action.desktop(.spotifyPlaylist("podcast"))
         for phrase in ["open podcast playlist on spotify", "open my podcast playlist in Spotify", "show me the playlist called podcast on Spotify"] {
@@ -40,6 +58,12 @@ struct PlaylistTests {
         let box = CGRect(x: 0, y: 0, width: 1200, height: 900)
         let base = [line("Your Library", 28, 90), line("Podcasts", 118, 140),
                     line("Podcast", 83, 200), line("Podcast • Someone", 83, 222)]
+        let gym = base + [line("Gym 25", 83, 270), line("Playlist • Me", 83, 292),
+                          line("Gym 26", 83, 340), line("Playlist • Me", 83, 362)]
+        for title in ["Gym 26", "gym twenty-six", "gym twenty six", "gym26"] {
+            #expect(try PlaylistRow.library(title, in: gym, window: box).title == "Gym 26")
+        }
+        #expect(throws: SallyError.self) { try PlaylistRow.library("gym 27", in: gym, window: box) }
         let list = base + [line("Podcasts", 83, 541), line("Playlist • Me", 83, 565)]
         #expect(try PlaylistRow.library("podcast", in: list, window: box).point == CGPoint(x: 118, y: 549))
         #expect(throws: SallyError.self) { try PlaylistRow.library("podcast", in: base, window: box) }

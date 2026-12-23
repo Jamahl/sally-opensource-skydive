@@ -111,12 +111,18 @@ public struct RecentCommands: Sendable {
         return last.summary
     }
 
-    public func followUp(_ input: String, pid: Int32, now: ContinuousClock.Instant = .now,
+    public func followUp(_ input: String, pid: Int32, bundleID: String? = nil, now: ContinuousClock.Instant = .now,
                          window: () -> Int?) throws -> Action? {
-        guard !turns.isEmpty, input.utf8.count <= 100 else { return nil }
+        guard input.utf8.count <= 256 else { return nil }
         let line = input.lowercased()
             .replacing(#/^(?:(?:can|could|would) you )?(?:please )?(?:(?:and |now |then )+)?/#, with: "")
             .replacing(#/(?: please)?[.?!]?$/#, with: "")
+        // Live app identity also covers manual app switches and a fresh session.
+        // A previous Spotify command must never redirect a request from another app.
+        if bundleID == MusicPlayer.spotify.bundle, let playlist = Commands.playlistFollowUp(line) {
+            return playlist
+        }
+        guard !turns.isEmpty, input.utf8.count <= 100 else { return nil }
         let playback = line.wholeMatch(of: #/(play|resume|pause|unpause)(?: (?:it|that|the music))?(?: again)?/#)
         let paragraph = line.wholeMatch(of: #/(?:(highlight|select|copy) )?(?:the )?(next|previous|following) (?:one|paragraph)(?: too)?/#)
         let site = Commands.additionalSite(input, continuing: true)
