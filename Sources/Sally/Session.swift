@@ -704,7 +704,7 @@ private extension Action {
             if index > 0 {
                 // The launcher already waits for the requested application to take focus.
                 switch actions[index - 1] {
-                case .launch, .visit, .browserVisit: break
+                case .launch, .visit, .newTabVisit, .browserVisit: break
                 default: try await Task.sleep(for: .milliseconds(60))
                 }
             }
@@ -815,9 +815,14 @@ private extension Action {
                 }
             case .focusWindow(let name): target = try await WindowFocus.activate(name, from: target.pid)
             case .browserVisit(let link, let browser): target = try await Launcher.visit(link, browser: browser)
-            case .visit(let link):
-                let browser = index > 0 ? target.name.lowercased() : ""
-                target = try await Launcher.visit(link, browser: ["google chrome","safari"].contains(browser) ? browser : nil)
+            case .newTabVisit(let link), .visit(let link):
+                let browser = target.name.lowercased()
+                if AXIsProcessTrusted(), NSRunningApplication(processIdentifier: target.pid)?.bundleIdentifier == "com.google.Chrome" {
+                    target = try await target.openChromeSite(link, additional: action == .newTabVisit(link),
+                        tabAlreadyRequested: index > 0 && actions[index - 1] == .shortcut("command t"))
+                } else {
+                    target = try await Launcher.visit(link, browser: ["google chrome","safari","brave","brave browser","microsoft edge"].contains(browser) ? browser : nil)
+                }
             case .grid(let cmd): try await grid.run(cmd, target: target)
             case .selectParagraph:
                 let locked = try await target.locked()
@@ -910,7 +915,7 @@ private extension Action {
             if batch { break }
             if index + 1 < actions.count || !queued.isEmpty {
                 switch action {
-                case .visit(let url), .browserVisit(let url, _):
+                case .visit(let url), .newTabVisit(let url), .browserVisit(let url, _):
                     try await target.waitForPage(url)
                 case .search(let query):
                     try await target.waitForSearch(query)

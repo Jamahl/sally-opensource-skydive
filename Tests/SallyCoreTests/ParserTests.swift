@@ -2,6 +2,34 @@ import SallyCore
 import Testing
 
 @Suite struct ParserTests {
+    @Test func additiveBrowsing() throws {
+        #expect(Commands.parseSpeech("open up a new tab and browse to theguardian.com/uk") == [.shortcut("command t"), .visit("https://theguardian.com/uk")])
+        let guardian = Action.newTabVisit("https://theguardian.com/uk")
+        for phrase in ["open up the Guardian as well", "also open the Guardian", "open the Guardian too",
+                       "can you open the Guardian in a new tab please?", "open the Guardian, as well."] {
+            #expect(Commands.parseSpeech(phrase) == [guardian], Comment(rawValue: phrase))
+            #expect(Commands.parse(phrase) == [guardian])
+        }
+        #expect(!ActionPolicy.needsReview([guardian], planned: false))
+        let uk = try #require(Commands.webURL("theguardian.com/uk"))
+        #expect(Commands.addressMatches("https://www.theguardian.com/uk", requested: uk))
+        #expect(!Commands.addressMatches("https://www.theguardian.com/au", requested: uk))
+        #expect(!Commands.addressMatches("https://theguardian.com.example.com/uk", requested: uk))
+        #expect(Commands.parseSpeech("open the Guardian") == [.visit("https://theguardian.com/uk")])
+        #expect(Commands.parseSpeech("open theguardian.com/au as well") == [.newTabVisit("https://theguardian.com/au")])
+        #expect(Commands.parseSpeech("open example dot com/News too") == [.newTabVisit("https://example.com/News")])
+        #expect(Commands.parseSpeech("also open Hacker News") == [.newTabVisit("https://news.ycombinator.com")])
+        #expect(Commands.parseSpeech("type open up the Guardian as well") == [.type("open up the Guardian as well")])
+        #expect(Commands.parseSpeech("don't open the Guardian too") != [guardian])
+        var recent = RecentCommands()
+        #expect(try recent.followUp("and the Guardian", pid: 1, window: { nil }) == nil)
+        recent.record(.visit("https://techmeme.com"), app: "Chrome", pid: 1)
+        #expect(try recent.followUp("and the Guardian", pid: 1, window: { nil }) == guardian)
+        #expect(try recent.followUp("Reddit too", pid: 1, window: { nil }) == .newTabVisit("https://reddit.com"))
+        #expect(try recent.followUp("and the Guardian", pid: 2, window: { nil }) == nil)
+        #expect(try recent.followUp("and the unknown site", pid: 1, window: { nil }) == nil)
+    }
+
     @Test func typingAfterLaunch() {
         let pair: [Action] = [.launch("Apps"), .type("Stremio")]
         #expect(Commands.parseSpeech("Open Apps and type in Stremio") == pair)

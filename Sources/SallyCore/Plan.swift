@@ -39,7 +39,7 @@ public struct Plan: Equatable, Sendable {
             else { throw invalid }
             // The model cannot confirm itself, control the session or click arbitrary pixels.
             switch action {
-            case .desktop, .replaceText, .folder, .linkEffect, .findInPage, .editAddress, .chromeTab, .focusWindow, .search, .sectionLink, .dismissNotification, .dismissOverlay, .readNotification, .describeDisplay: throw invalid
+            case .newTabVisit, .desktop, .replaceText, .folder, .linkEffect, .findInPage, .editAddress, .chromeTab, .focusWindow, .search, .sectionLink, .dismissNotification, .dismissOverlay, .readNotification, .describeDisplay: throw invalid
             case .findClick, .form, .setControl, .fieldReturn, .personal, .stop, .cancel, .cancelPrompt, .help, .confirm, .cursorInfo, .closeWindow, .copyParagraph, .selectParagraph, .selectText, .menu, .input, .cursorLink, .pointer, .grid: throw invalid
             default: return action
             }
@@ -83,7 +83,7 @@ public enum ActionPolicy {
             switch action {
             case .focusWindow("under the cursor"), .focusWindow("left"), .focusWindow("right"): break
             case .launch(let name), .focusWindow(let name): front = name
-            case .visit, .browserVisit, .chromeTab, .folder, .settings, .bluetooth: front = nil
+            case .visit, .newTabVisit, .browserVisit, .chromeTab, .folder, .settings, .bluetooth: front = nil
             // Open dictation shows a draft and waits for “done” before typing.
             case .type, .input(_, .some), .fill, .form, .personal, .search, .replaceText, .fieldReturn,
                  .shortcut("return"), .shortcut("command v"), .shortcut("command option shift v"):
@@ -117,7 +117,7 @@ public enum ActionPolicy {
             case .linkEffect, .findInPage, .editAddress, .chromeTab, .sectionLink, .dismissNotification, .dismissOverlay, .readNotification, .describeDisplay: return !planned
             case .closeTab:
                 return !planned || Commands.parseSpeech(request)?.contains(.closeTab) == true
-            case .visit, .browserVisit, .scroll, .settings, .webLink, .volume: return true
+            case .visit, .newTabVisit, .browserVisit, .scroll, .settings, .webLink, .volume: return true
             case .launch(let name): return !restrictedApp(name)
             case .shortcut(let keys): return ["command t","command n","command l","command [","command ]","command r","control tab","control shift tab","command =","command -"].contains(keys)
             default: return false
@@ -135,7 +135,7 @@ public enum ActionPolicy {
             rules.formUnion(individualRules(action))
             guard actions.count > 1 else { continue }
             switch action {
-            case .folder, .linkEffect, .findInPage, .dismissNotification, .dismissOverlay, .findClick, .fieldReturn, .form, .setControl, .personal, .playback, .history, .visit, .browserVisit, .search, .launch, .settings, .scroll, .volume,
+            case .folder, .linkEffect, .findInPage, .dismissNotification, .dismissOverlay, .findClick, .fieldReturn, .form, .setControl, .personal, .playback, .history, .visit, .newTabVisit, .browserVisit, .search, .launch, .settings, .scroll, .volume,
                  .webLink, .sectionLink, .click, .focusWindow, .focus, .fill, .input(_, .some), .copyParagraph, .selectParagraph, .selectText, .closeTab,
                  .shortcut("tab"), .shortcut("shift tab"), .shortcut("command t"), .shortcut("command a"),
                  .shortcut("command x"), .shortcut("command c"), .shortcut("command v"),

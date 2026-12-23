@@ -36,7 +36,7 @@ public enum Action: Equatable, Sendable {
     case folder(UserFolder), findInPage(String)
     case replaceText(TextReplacement)
     case editAddress(AddressEdit)
-    case browserVisit(String, String)
+    case browserVisit(String, String), newTabVisit(String)
     case volume(VolumeChange), settings(SettingsPane), bluetooth(Bool)
     case webLink(Int, order: LinkOrder = .main)
     case sectionLink(Int, String)
@@ -75,6 +75,7 @@ public enum Commands {
         case .replaceText: return "Replace text in the focused field"
         case .editAddress(let edit): return "Replace “\(edit.from)” with “\(edit.to)” in address bar" + (edit.submit ? " and load" : "")
         case .browserVisit(let url, let app): return "Visit \(url) in \(app)"
+        case .newTabVisit(let url): return "Open \(url) in a new tab"
         case .visit(let url): return "Visit \(url)"
         case .type(let text): return "Type “\(text)”"
         case .search(let query): return "Search for “\(query)”"

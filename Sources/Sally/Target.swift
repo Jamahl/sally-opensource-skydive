@@ -51,6 +51,45 @@ struct Target {
         return target
     }
 
+    /// Keep navigation in this Chrome process and window, even when a
+    /// different browser or a different Chrome profile is the system default.
+    func openChromeSite(_ link: String, additional: Bool, tabAlreadyRequested: Bool) async throws -> Target {
+        guard let url = Commands.webURL(link), let app = NSRunningApplication(processIdentifier: pid),
+              app.bundleIdentifier == "com.google.Chrome" else { throw SallyError("Check the website and active browser.") }
+        guard app.isActive else { throw SallyError("Chrome lost focus before navigation.") }
+        let original = try controls.windowIdentity()
+        let live = MacControls(pid: pid)
+        let blank = ["chrome://newtab/", "chrome://new-tab-page/", "about:blank"]
+        if !tabAlreadyRequested && (additional || !blank.contains(original.document ?? "")) {
+            try Task.checkCancellation()
+            try Keyboard.shortcut("command t", pid: pid)
+        }
+        let deadline = ContinuousClock.now + .seconds(1.5)
+        repeat {
+            try Task.checkCancellation()
+            guard app.isActive else { throw SallyError("Chrome lost focus before navigation.") }
+            if let current = try? live.windowIdentity() {
+                guard original.element == current.element else { throw SallyError("The Chrome window changed.") }
+                if blank.contains(current.document ?? "") {
+                    let bound = MacControls(pid: pid, expected: current)
+                    try bound.updateAddress(submit: true, sendKey: { try Keyboard.shortcut($0, pid: pid) }) { _ in url.absoluteString }
+                    let submitted = ContinuousClock.now + .seconds(2)
+                    repeat {
+                        try await Task.sleep(for: .milliseconds(25))
+                        guard app.isActive else { throw SallyError("Chrome lost focus during navigation.") }
+                        if let next = try? live.windowIdentity(), next.element == original.element,
+                           let address = next.document, Commands.addressMatches(address, requested: url) {
+                            return Target(app)
+                        }
+                    } while .now < submitted
+                    throw SallyError("Address submitted. I couldn’t verify the destination in Chrome.")
+                }
+            }
+            try await Task.sleep(for: .milliseconds(20))
+        } while .now < deadline
+        throw SallyError("I couldn’t confirm a new Chrome tab. No address was entered.")
+    }
+
     func waitForPage(_ link: String) async throws {
         guard let url = Commands.webURL(link) else { throw SallyError("Invalid website address.") }
         try await waitForBrowser { try $0.pageReady(url) }
@@ -347,7 +386,8 @@ struct AppNotFound: LocalizedError {
         guard let url = Commands.webURL(link) else { throw SallyError("Only web addresses are supported.") }
         if let browser {
             let identifiers = ["chrome":"com.google.Chrome", "google chrome":"com.google.Chrome", "safari":"com.apple.Safari",
-                               "edge":"com.microsoft.edgemac", "brave":"com.brave.Browser"]
+                               "edge":"com.microsoft.edgemac", "microsoft edge":"com.microsoft.edgemac",
+                               "brave":"com.brave.Browser", "brave browser":"com.brave.Browser"]
             guard let id = identifiers[browser], let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id)
             else { throw SallyError("The requested browser is unavailable.") }
             let app = try await NSWorkspace.shared.open([url], withApplicationAt: appURL, configuration: .init())

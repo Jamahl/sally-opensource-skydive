@@ -26,7 +26,7 @@ extension Commands {
         static let searchReturn = #/(?i)[,.]? +(?:and (?:then )?|then )(?:press|hit) (?:enter|return)[.!?]?$/#
         static let dictation = #/(?i)(?:type(?: +in)?|dictate) +(.+)/#
         static let enterText = #/(?i)enter +(.+)/#
-        static let chain = #/(?i)(?:[,.]? +(?:and +)?then(?:,? +|$)|(?:[,.] +(?:and +)?| +and +)(?=(?:please +)?(?:open|launch|switch to|visit|navigate to|go to|new tab|next tab|previous tab|close (?:this |the )?(?:current )?tab|scroll|click|tap|press|type|dictate|fill|focus|enter|set|turn|mute|unmute|volume|search for|refresh|go back|next field|previous field|play|pause|resume|cut|copy|paste|highlight|select|undo|redo|bold|italicize|underline)\b))/#
+        static let chain = #/(?i)(?:[,.]? +(?:and +)?then(?:,? +|$)|(?:[,.] +(?:and +)?| +and +)(?=(?:please +)?(?:open|launch|switch to|visit|navigate to|browse to|go to|new tab|next tab|previous tab|close (?:this |the )?(?:current )?tab|scroll|click|tap|press|type|dictate|fill|focus|enter|set|turn|mute|unmute|volume|search for|refresh|go back|next field|previous field|play|pause|resume|cut|copy|paste|highlight|select|undo|redo|bold|italicize|underline)\b))/#
         static let selection = #/(?i)(?:high ?light|select)(?: +(.+?))?(?: +please)?/#
         static let overlay = #/(?:close|dismiss|hide|remove|clear|get rid of|make) (?:the |this |that )?((?:(?:top|bottom) )?(?:(?:cookies?(?: consent)?|consent|privacy|donation|fundraising|support|subscription|newsletter|sign[ -]?up|ad|advertising|promo(?:tional)?|website|web ?page) )?(?:banner|pop[ -]?up|overlay|modal|prompt|notice|dialog(?: box)?)(?: (?:on|at|from) (?:the |this )?(?:top|bottom|page|screen)(?: of (?:the |this )?(?:page|screen))?)?)(?: go away| out of the way)?(?: please)?/#
         static let addressSelection = #/(?:select|highlight|focus(?: on)?) (?:the |this |current )?(?:address bar|web address|url bar|browser address bar)(?: for me)?(?: please)?/#
@@ -178,6 +178,8 @@ extension Commands {
                 action = .desktop(.track(rank))
             } else if let task = DesktopTask.parse(cleaned) {
                 action = .desktop(task)
+            } else if let site = additionalSite(cleaned) {
+                action = site
             } else if requiresObjectLookup(cleaned) {
                 return nil
             } else if let edit = TextReplacement(cleaned) {
@@ -255,7 +257,8 @@ extension Commands {
         "close this tab": .closeTab, "close the tab": .closeTab,
         "next tab": .shortcut("control tab"), "previous tab": .shortcut("control shift tab"),
         "new tab": .shortcut("command t"), "open new tab": .shortcut("command t"),
-        "open a new tab": .shortcut("command t"), "address bar": .shortcut("command l"),
+        "open a new tab": .shortcut("command t"), "open up a new tab": .shortcut("command t"),
+        "address bar": .shortcut("command l"),
         "close tab": .closeTab, "reopen tab": .shortcut("command shift t"),
         "new window": .shortcut("command n"), "open new window": .shortcut("command n"),
         "open a new window": .shortcut("command n"),
@@ -295,7 +298,7 @@ extension Commands {
         guard let actions, case .form = actions.last else { return false }
         return actions.dropLast().allSatisfy {
             switch $0 {
-            case .visit, .browserVisit, .launch: true
+            case .visit, .browserVisit, .newTabVisit, .launch: true
             default: false
             }
         }

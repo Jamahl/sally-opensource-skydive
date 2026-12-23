@@ -12,7 +12,7 @@ public struct RecentCommands: Sendable {
     }
 
     private enum Subject: Sendable {
-        case player(MusicPlayer), paragraph(Int, page: Bool), volume, other
+        case player(MusicPlayer), paragraph(Int, page: Bool), volume, browsing, other
     }
 
     private struct Step: Sendable {
@@ -66,7 +66,10 @@ public struct RecentCommands: Sendable {
         case .click, .findClick, .cursorLink, .pointer: summary = "Clicked a control"
         case .fill, .type, .input, .personal, .form: summary = "Entered text"
         case .search: summary = "Searched"
-        case .visit, .browserVisit, .sectionLink, .linkEffect: summary = "Navigated to a page"
+        case .visit, .browserVisit, .newTabVisit:
+            subject = .browsing
+            summary = "Navigated to a page"
+        case .sectionLink, .linkEffect: summary = "Used a link"
         case .chromeTab: summary = "Switched Chrome tab"
         case .editAddress: summary = "Edited address"
         case .selectText: summary = "Selected text"
@@ -115,12 +118,14 @@ public struct RecentCommands: Sendable {
             .replacing(#/(?: please)?[.?!]?$/#, with: "")
         let playback = line.wholeMatch(of: #/(play|resume|pause|unpause)(?: (?:it|that|the music))?(?: again)?/#)
         let paragraph = line.wholeMatch(of: #/(?:(highlight|select|copy) )?(?:the )?(next|previous|following) (?:one|paragraph)(?: too)?/#)
-        guard playback != nil || paragraph != nil else { return nil }
+        let site = Commands.additionalSite(input, continuing: true)
+        guard playback != nil || paragraph != nil || site != nil else { return nil }
         for turn in turns.reversed() where now - turn.time < Self.lifetime {
             for step in turn.steps.reversed() {
                 if case .volume = step.subject { continue }
                 guard step.pid == pid else { return nil }
                 switch step.subject {
+                case .browsing: return site
                 case .player(let player):
                     guard let playback else { return nil }
                     return .desktop(.player(player, playing: playback.1 != "pause"))

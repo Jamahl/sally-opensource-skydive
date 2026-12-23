@@ -7,7 +7,32 @@ extension Commands {
         "hacker news":"news.ycombinator.com", "hackernews":"news.ycombinator.com",
         "you tube":"youtube.com", "youtube":"youtube.com", "google":"google.com",
         "reddit":"reddit.com", "wikipedia":"wikipedia.org", "github":"github.com",
-        "git hub":"github.com", "gmail":"gmail.com"]
+        "git hub":"github.com", "gmail":"gmail.com",
+        "guardian":"theguardian.com/uk", "the guardian":"theguardian.com/uk",
+        "guardian uk":"theguardian.com/uk", "guardian australia":"theguardian.com/au",
+        "guardian us":"theguardian.com/us"]
+
+    // An additive request preserves the current page. Reuse strict destination
+    // parsing rather than guessing a domain from an arbitrary app or topic.
+    static func additionalSite(_ input: String, continuing: Bool = false) -> Action? {
+        guard input.utf8.count <= 512 else { return nil }
+        let line = input.replacing(#/(?i)^(?:(?:can|could|would) you )?(?:please )?/#, with: "")
+            .replacing(#/(?i)(?:,? please)?[.!?]?$/#, with: "")
+        let body = line.replacing(#/(?i)^(?:and |now )?(?:also )?/#, with: "")
+            .replacing(#/(?i),? (?:as well|too|also|in (?:a |another )?new tab|in another tab)$/#, with: "")
+        guard body != line else { return nil }
+        let verb = body.contains(#/(?i)^(?:open(?: up)?|visit|load|navigate to|go to|browse to|head to|take me to) /#)
+        guard verb || continuing, case .visit(let link) = navigation(verb ? body : "open " + body) else { return nil }
+        return .newTabVisit(link)
+    }
+
+    public static func addressMatches(_ address: String, requested: URL) -> Bool {
+        guard let actual = URL(string: address), let host = actual.host, let wanted = requested.host,
+              actual.scheme == requested.scheme || (requested.scheme == "http" && actual.scheme == "https"),
+              host.lowercased().replacing(#/^www\./#, with: "") == wanted.lowercased().replacing(#/^www\./#, with: ""),
+              actual.port == requested.port else { return false }
+        return requested.path.isEmpty || requested.path == "/" || actual.path == requested.path
+    }
 
     static func navigation(_ line: String) -> Action? {
         guard let match = line.wholeMatch(of: destination) else { return nil }
@@ -24,6 +49,7 @@ extension Commands {
             let normalized = host.lowercased()
                 .replacing(#/ +dot +| *\. */#, with: ".")
                 .replacing(#/^(www\.)?tech meme(?=\.)/#, with: { ($0.1.map(String.init) ?? "") + "techmeme" })
+                .replacing(#/^the guardian(?=\.)/#, with: "theguardian")
                 .replacing(#/^you tube(?=\.)/#, with: "youtube")
                 .replacing(#/^hacker news(?=\.)/#, with: "hackernews")
                 .replacing(#/^git hub(?=\.)/#, with: "github")

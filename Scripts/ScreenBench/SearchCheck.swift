@@ -50,6 +50,10 @@ import SallyCore
             throw SallyError("No matching Google query in the active tab.")
         }
         let fixture = CommandLine.arguments[2]
+        if ProcessInfo.processInfo.environment["SALLY_SITE_CHECK"] == "1" {
+            try await session.checkSites(controls, fixture: fixture)
+            return
+        }
         guard let focused = asElement(controls.app.read("AXFocusedUIElement")),
               Node(focused)?.label?.isAddressBar == true,
               focused.read("AXValue") as? String == "untouched" else { throw SallyError("Page field missing.") }
@@ -98,6 +102,53 @@ import SallyCore
 
 // Feed final transcripts through the production speech path without opening a microphone.
 extension Session {
+    func checkSites(_ controls: MacControls, fixture: String) async throws {
+        listening = true
+        defer { stop() }
+        func speak(_ phrase: String, from address: String) async throws {
+            guard VoiceWorkflow.match(phrase) == nil, try controls.windowIdentity().document == address else { exit(2) }
+            phase = .listening
+            handleSpeech(phrase, final: false)
+            handleSpeech(phrase, final: true)
+            for _ in 0..<240 {
+                if case .message(let title, let detail, let failed) = phase {
+                    guard !failed else { throw SallyError(detail) }
+                    print(phrase, title)
+                    return
+                }
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            throw SallyError("No website result.")
+        }
+        let tech = "https://techmeme.com/"
+        let ukEdition = "https://theguardian.com/uk"
+        let originalWindow = try controls.windowIdentity().element
+        func expectTab(_ address: String) async throws {
+            for _ in 0..<75 {
+                let window = try controls.windowIdentity()
+                guard window.element == originalWindow else { throw SallyError("Wrong browser window.") }
+                if window.document == address { return }
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            throw SallyError("Wrong tab. Expected " + address)
+        }
+        guard Commands.parse("open techmeme.com") == [.visit("https://techmeme.com")],
+              Commands.parse("open up the Guardian as well") == [.newTabVisit(ukEdition)] else { exit(2) }
+        try await speak("open techmeme.com", from: fixture)
+        try await expectTab(tech)
+        try await speak("open up the Guardian as well", from: tech)
+        try await expectTab(ukEdition)
+        try await speak("Reddit too", from: ukEdition)
+        try await expectTab("https://reddit.com/")
+        try await speak("previous tab", from: "https://reddit.com/")
+        try await expectTab(ukEdition)
+        try await speak("previous tab", from: ukEdition)
+        try await expectTab(tech)
+        try await speak("previous tab", from: tech)
+        try await expectTab(fixture)
+        print("Verified separate Guardian UK and Techmeme tabs in the original window.")
+    }
+
     func checkSpokenAddress(_ controls: MacControls, pid: pid_t) async throws {
         let au = "https://www.theguardian.com/au"
         let uk = "https://www.theguardian.com/uk"
