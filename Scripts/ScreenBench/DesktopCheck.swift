@@ -53,6 +53,31 @@ import SallyCore
         _ = try fixture()
         try controls.enablePageAccess()
         let target = try await Target(app).locked()
+        if CommandLine.arguments.contains("--fullscreen-resize") {
+            let original = try fixture().element
+            guard let display = target.focusedDisplay, original.read("AXFullScreen") as? Bool == false else {
+                throw SallyError("Expected a regular window on a connected display.")
+            }
+            let area = display.visibleFrame
+            for phrase in ["make that Chrome browser full screen", "resize the Chrome browser to 50%"] {
+                guard case .desktop(let task) = Commands.parseSpeech(phrase)?.first else {
+                    throw SallyError("Could not parse " + phrase)
+                }
+                _ = try await target.desktop(task)
+                print("Ran", phrase)
+                if CommandLine.arguments.contains("--settled"), case .fullScreen = task {
+                    try await Task.sleep(for: .milliseconds(1200))
+                }
+            }
+            try await Task.sleep(for: .milliseconds(800))
+            guard original.read("AXFullScreen") as? Bool == false, let frame = Node(original)?.frame,
+                  target.focusedDisplay == display, try fixture().element == original,
+                  abs(frame.width - area.width / 2) < 4, abs(frame.height - area.height / 2) < 4 else {
+                throw SallyError("Wrong window, display or size after leaving full screen.")
+            }
+            print("PASS same Chrome window and display", area.size, "to", frame.size)
+            return
+        }
         if CommandLine.arguments.contains("--fullscreen") {
             let original = try fixture().element
             guard original.read("AXFullScreen") as? Bool == false else { throw SallyError("Expected a regular window.") }

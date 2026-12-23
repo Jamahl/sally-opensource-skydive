@@ -37,10 +37,22 @@ extension Target {
                 throw SallyError("No visible window to arrange.")
             }
             let screen = try origin.destination(placement.display)
+            // Resolve the destination before changing Spaces. Chrome restores its
+            // old bounds and macOS restores the menu bar and Dock on exit.
+            var restored = frame
+            if current.element.read("AXFullScreen") as? Bool == true {
+                let bound = try await locked()
+                guard bound.identity == current else { throw SallyError("The focused window changed.") }
+                try await bound.setFullScreen(false)
+                restored = try await bound.restoredFrame(current)
+            }
+            guard NSScreen.screens.contains(screen), let primary = NSScreen.screens.first else {
+                throw SallyError("The display changed before I could resize the window.")
+            }
             var area = screen.visibleFrame
-            area.origin.y = main.frame.maxY - area.maxY
-            let goal = placement.frame(in: area, current: frame)
-            try await arrange(current, frame: goal, resize: goal.size != frame.size)
+            area.origin.y = primary.frame.maxY - area.maxY
+            let goal = placement.frame(in: area, current: restored)
+            try await arrange(current, frame: goal, resize: goal.size != restored.size)
             return self
         case .file(let task):
             let source = try await performFile(task)
@@ -91,11 +103,44 @@ extension Target {
         }
         // The original AX window remains readable even while macOS switches Spaces.
         // Observe only that element. Subsequent actions independently recheck focus.
-        for _ in 0..<60 {
+        for poll in 1...60 {
             try await Task.sleep(for: .milliseconds(40))
-            if window.read(key) as? Bool == enter { return }
+            let state = window.read(key) as? Bool
+            if state == enter { return }
+            // Chrome can ignore an exit during the entry animation. Reassert
+            // the desired state once, only on the same still-focused window.
+            if !enter, poll == 25, state == true,
+               (try? controls.windowIdentity().element) == window {
+                try Task.checkCancellation()
+                AXUIElementSetAttributeValue(window, key as CFString, kCFBooleanFalse)
+            }
         }
         throw SallyError("I couldn’t verify the full-screen change.")
+    }
+
+    private func restoredFrame(_ original: WindowIdentity) async throws -> CGRect {
+        let controls = MacControls(pid: pid)
+        var last: CGRect?
+        var stable = 0
+        for _ in 0..<60 {
+            try await Task.sleep(for: .milliseconds(40))
+            guard let active = try? controls.windowIdentity() else {
+                stable = 0
+                continue
+            }
+            guard active == original else { throw SallyError("Focus changed while leaving full screen.") }
+            var writable = DarwinBoolean(false)
+            guard active.element.read("AXFullScreen") as? Bool == false,
+                  AXUIElementIsAttributeSettable(active.element, "AXSize" as CFString, &writable) == .success,
+                  writable.boolValue, let frame = Node(active.element)?.frame, !frame.isEmpty else {
+                stable = 0
+                continue
+            }
+            stable = last == frame ? stable + 1 : 1
+            if stable >= 3 { return frame }
+            last = frame
+        }
+        throw SallyError("The original window isn’t ready to resize after leaving full screen.")
     }
 
     private func arrange(_ window: WindowIdentity, frame: CGRect, resize: Bool) async throws {

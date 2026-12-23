@@ -112,8 +112,8 @@ public struct WindowPlacement: Equatable, Sendable {
         if let m = line.wholeMatch(of: #/make it (?:a (?:bit|little) )?(bigger|larger|smaller)/#) {
             return .scale(m.1 == "smaller" ? 80 : 120)
         }
-        if let m = line.wholeMatch(of: #/(?:resize|size|set|make) it (?:to )?(\d{1,3}) *(?:%|percent|per cent)(?: of (?:the |this )?(?:screen|display|monitor))?/#),
-           let value = Int(m.1), (1...100).contains(value) { return .percent(value) }
+        if let m = line.wholeMatch(of: #/(?:resize|size|set|make) it (?:to )?(\d{1,3}|[a-z]+(?:[ -][a-z]+)?) *(?:%|percent|per cent)(?: of (?:the |this )?(?:screen|display|monitor))?/#),
+           let value = Int(m.1) ?? Commands.spokenNumbers[m.1.replacingOccurrences(of: "-", with: " ")], (1...100).contains(value) { return .percent(value) }
         if let m = line.wholeMatch(of: #/(?:resize|size|set|make) it (?:to )?(\d{2,5}) *(?:x|×|by) *(\d{2,5})(?: points)?/#),
            let width = Int(m.1), let height = Int(m.2), min(width,height) > 0 { return .points(width,height) }
         return nil

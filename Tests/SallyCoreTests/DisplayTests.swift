@@ -150,3 +150,14 @@ extension DisplayTests {
         }
     }
 }
+
+extension DisplayTests {
+    @Test func resizeAfterFullScreen() {
+        let half = Action.desktop(.place(.init(size: .percent(50), browser: "chrome")))
+        for phrase in ["resize the Chrome browser to 50%", "resize that Chrome window to fifty percent", "resize Chrome to 50 per cent"] {
+            #expect(Commands.parseSpeech(phrase) == [half])
+        }
+        #expect(Commands.parseSpeech("resize it to fifty percent") == [.desktop(.place(.init(size: .percent(50))))])
+        #expect(Commands.parseSpeech("type resize the Chrome browser to 50%") == [.type("resize the Chrome browser to 50%")])
+    }
+}
