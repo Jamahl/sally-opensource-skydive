@@ -73,7 +73,7 @@ extension Commands {
         guard let parsed = parseOne(command), parsed.count == 1, let action = parsed.first else { return nil }
         switch action {
         case .desktop(.player): return [action]
-        case .click, .scroll, .playback, .history, .selectParagraph, .copyParagraph, .selectText,
+        case .desktop(.track), .click, .scroll, .playback, .history, .selectParagraph, .copyParagraph, .selectText,
              .webLink, .sectionLink, .closeTab, .shortcut("command r"), .shortcut("command t"):
             return [.focusWindow(window), action]
         default: return nil

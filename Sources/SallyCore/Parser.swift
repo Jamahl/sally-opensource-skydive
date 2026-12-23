@@ -170,7 +170,13 @@ extension Commands {
             let head = String(line[..<(separator?.range.lowerBound ?? line.endIndex)])
             let action: Action
             let cleaned = head.replacing(Phrase.sentenceEnd, with: "")
-            if let task = DesktopTask.parse(cleaned) {
+            if let song = cleaned.wholeMatch(of: #/(?i)(?:play|start|put on) (?:the )?([a-z]+|\d+(?:st|nd|rd|th)?) (?:song|track)(?: (?:in|from|on|of) (?:this |the |that |my |current )?(?:spotify )?(?:playlist|album|list))?(?: on spotify)?(?: please)?/#),
+               let rank = linkPosition(song.1) {
+                action = .desktop(.track(rank))
+            } else if let song = cleaned.wholeMatch(of: #/(?i)play (?:song|track) (?:number )?([a-z]+|\d+)(?: (?:in|on|from) (?:this |the )?playlist)?/#),
+                      let rank = linkPosition(song.1) {
+                action = .desktop(.track(rank))
+            } else if let task = DesktopTask.parse(cleaned) {
                 action = .desktop(task)
             } else if requiresObjectLookup(cleaned) {
                 return nil

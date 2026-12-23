@@ -6,6 +6,10 @@ extension Target {
     @MainActor func desktop(_ task: DesktopTask) async throws -> Target {
         try Task.checkCancellation()
         switch task {
+        case .track(let rank):
+            let active = try await locked()
+            try await active.playSpotifyTrack(rank)
+            return self
         case .player(let app, let playing):
             try app.setPlaying(playing)
             return self
@@ -272,5 +276,70 @@ extension Target {
         }
         if optional { return target }
         throw SallyError("I couldn’t verify a new browser window. I left existing windows in place.")
+    }
+}
+
+
+private extension Target {
+    func playlistTarget(_ rank: Int) async throws -> PlaylistRow {
+        guard NSRunningApplication(processIdentifier: pid)?.bundleIdentifier == MusicPlayer.spotify.bundle else {
+            throw SallyError("Bring the Spotify playlist forward first.")
+        }
+        let bounds = try await frame()
+        let image = try await LiveWindow.pixels(self, frame: bounds)
+        guard let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else {
+            throw SallyError("Couldn’t read Spotify’s playlist.")
+        }
+        let lines = try ScreenLayout.recognizedLines(image: data, frame: bounds, accurate: true)
+        guard let row = PlaylistRow.locate(rank, in: lines, window: bounds) else {
+            throw SallyError("Show track \(rank) with the Title and Album columns visible in Spotify.")
+        }
+        // Recheck the row pixels after OCR. Scrolling or changing playlists must cancel the click.
+        let current = try await LiveWindow.pixels(self, frame: bounds)
+        let scale = CGFloat(image.width) / bounds.width
+        let region = CGRect(x: (row.point.x - bounds.minX) * scale - 260 * scale,
+                            y: (row.point.y - bounds.minY - 20) * scale, width: 280 * scale, height: 40 * scale).integral
+        func patch(_ image: CGImage) -> Data? {
+            guard let crop = image.cropping(to: region) else { return nil }
+            return NSBitmapImageRep(cgImage: crop).representation(using: .png, properties: [:])
+        }
+        guard let stamp = patch(image), stamp == patch(current) else {
+            throw SallyError("The playlist changed. Try again when the song is visible.")
+        }
+        return row
+    }
+
+    @MainActor func playSpotifyTrack(_ rank: Int) async throws {
+        let row = try await playlistTarget(rank)
+        let point = row.point
+        var hit: AXUIElement?
+        var owner: pid_t = 0
+        guard let window = identity, try await locked().identity == window,
+              AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(point.x), Float(point.y), &hit) == .success,
+              let hit, AXUIElementGetPid(hit, &owner) == .success, owner == pid,
+              hit == window.element || asElement(hit.read("AXWindow")) == window.element else {
+            throw SallyError("The Spotify row is covered or the window changed.")
+        }
+        try Task.checkCancellation()
+        try await MouseGrid().perform(.doubleClick, from: point, to: nil, pid: pid)
+        // Read the actual playing track. Never retry a click when verification fails.
+        let script = NSAppleScript(source: """
+        tell application id "com.spotify.client"
+            if running and player state is playing then return name of current track
+        end tell
+        """)
+        func normalize(_ name: String) -> String {
+            name.lowercased().filter { $0.isLetter || $0.isNumber }
+        }
+        for _ in 0..<10 {
+            try await Task.sleep(for: .milliseconds(120))
+            var error: NSDictionary?
+            let current = script?.executeAndReturnError(&error).stringValue
+            if error?[NSAppleScript.errorNumber] as? Int == -1743 {
+                throw SallyError("Track selected. Allow Spotify in Sally’s Automation settings to verify playback.")
+            }
+            if let current, !normalize(current).isEmpty, normalize(current) == normalize(row.title) { return }
+        }
+        throw SallyError("I selected \(row.title) but couldn’t verify playback. I won’t click again.")
     }
 }

@@ -41,6 +41,7 @@ public enum DesktopTask: Equatable, Sendable {
     case file(FileRequest)
     case player(MusicPlayer, playing: Bool)
     case browserWindow(String)
+    case track(Int)
 
     public var description: String {
         switch self {
@@ -50,6 +51,7 @@ public enum DesktopTask: Equatable, Sendable {
         case .place(let placement): "Position focused window · " + placement.display.rawValue + " display"
         case .file(let task): task.description
         case .player(let app, let playing): (playing ? "Play " : "Pause ") + app.rawValue
+        case .track(let rank): "Play track " + String(rank) + " in the open Spotify list"
         case .browserWindow(let app): "New " + app + " window on the focused display"
         }
     }

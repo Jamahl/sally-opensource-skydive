@@ -236,6 +236,7 @@ struct SetupView: View {
 
     private static let samples = [
         ("My context", "“Enter my name”   ·   “Enter my email into the email field”"),
+        ("Spotify", "“Play the first song in this playlist”   ·   “Play track number 3” with the track list visible"),
         ("Playback", "“Play video”   ·   “Pause the video”   ·   “Resume playback”"),
         ("App navigation", "“Go back”   ·   “Go forward”   ·   “Take me back one screen”"),
         ("Multiple steps", "“Open Chrome, go to Techmeme, then click the first main link”"),
