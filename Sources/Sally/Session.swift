@@ -878,6 +878,10 @@ private extension Action {
             show("Dismissed · " + elapsed, dismissed, duration: 1.8)
             return
         }
+        if actions.count == 1, case .desktop(.player(let player, let playing)) = actions[0] {
+            show(player.rawValue + " · " + elapsed, playing ? "Playing" : "Playback stopped", duration: 1.8)
+            return
+        }
         if actions.count == 1, case .editAddress(let edit) = actions[0] {
             let detail = edit.submit ? "Address updated and Enter pressed." : "Address updated. Press Enter to load it."
             show(target.name + " · " + elapsed, detail, duration: 2.5)

@@ -19,7 +19,7 @@ import SallyCore
             alert.window.orderFrontRegardless()
             exit(alert.runModal() == .alertSecondButtonReturn ? 0 : 1)
         }
-        for phrase in ["close that Antigravity notification", "close that anti gravity notification",
+        for phrase in ["close devon notification", "close that Antigravity notification", "close that anti gravity notification",
                        "press cancel on the screen", "clear that notification", "clear the Devin notification",
                        "press cancel on that notification", "press cancel on that notifcation"] {
             print("Testing", phrase)
@@ -43,7 +43,7 @@ import SallyCore
                 throw SallyError("Dismissed the wrong app.")
             } catch let error as SallyError where error.localizedDescription.hasPrefix("No matching") {}
         }
-        _ = try await PromptCancel.resolve(action, onlyOwner: child.processIdentifier)
+        _ = try await PromptCancel.resolve(action, onlyOwner: child.processIdentifier, appNames: { ["Devin", "Antigravity"] })
         for _ in 0..<20 where child.isRunning { try await Task.sleep(for: .milliseconds(25)) }
         guard !child.isRunning, child.terminationStatus == 0 else { throw SallyError("Wrong alert result.") }
         print("Verified Cancel on the floating native dialog", phrase)

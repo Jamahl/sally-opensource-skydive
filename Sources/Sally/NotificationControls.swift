@@ -126,9 +126,10 @@ enum PromptCancel {
         }
     }
 
-    static func resolve(_ action: Action, onlyOwner: pid_t? = nil) async throws -> String {
+    static func resolve(_ action: Action, onlyOwner: pid_t? = nil,
+                        appNames: () -> [String] = { SpokenApp.installed.map { $0.deletingPathExtension().lastPathComponent } }) async throws -> String {
         guard AXIsProcessTrusted() else { throw SallyError("Enable Accessibility in Sally Setup to press Cancel.") }
-        let query: String
+        var query: String
         let implicit: Bool
         switch action {
         case .cancelPrompt(let name): query = name; implicit = false
@@ -140,8 +141,14 @@ enum PromptCancel {
         }
         // PID-scoped checks may never dismiss a real banner.
         let center = implicit && onlyOwner == nil ? try NotificationControls() : nil
-        let banner = try center?.matchingBanner(query)
-        let prompt = try find(query, alertsOnly: implicit, onlyOwner: onlyOwner)
+        var banner = try center?.matchingBanner(query)
+        var prompt = try find(query, alertsOnly: implicit, onlyOwner: onlyOwner)
+        if banner == nil, prompt == nil, !query.isEmpty,
+           let corrected = SpokenApp.correction(query, among: appNames()) {
+            query = corrected
+            banner = try center?.matchingBanner(query)
+            prompt = try find(query, alertsOnly: implicit, onlyOwner: onlyOwner)
+        }
         if let banner, let center {
             guard prompt == nil else { throw SallyError("Both a banner and a dialog match. Say press Cancel or name the banner.") }
             return try await center.dismiss(query, id: banner.id)

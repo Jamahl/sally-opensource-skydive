@@ -301,12 +301,7 @@ struct AppNotFound: LocalizedError {
             running.activate()
             return try await waitForFocus(running)
         }
-        let fm = FileManager.default
-        let paths = ["/Applications", "/System/Applications", "/System/Applications/Utilities",
-                     fm.homeDirectoryForCurrentUser.appendingPathComponent("Applications").path]
-        let entries: [URL] = paths.flatMap { path -> [URL] in
-            (try? fm.contentsOfDirectory(at: URL(fileURLWithPath: path), includingPropertiesForKeys: nil)) ?? []
-        }
+        let entries = SpokenApp.installed
         let matches = entries.filter { $0.lastPathComponent.caseInsensitiveCompare(wanted + ".app") == .orderedSame }
         guard matches.count == 1, let url = matches.first else {
             if matches.isEmpty { throw AppNotFound(name: wanted) }

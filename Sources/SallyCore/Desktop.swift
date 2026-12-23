@@ -31,6 +31,33 @@ public enum Layout: String, CaseIterable, Sendable {
 
 public enum MusicPlayer: String, Sendable {
     case spotify = "Spotify", music = "Music"
+    // The player may be registered before it accepts events. Wait for a state,
+    // send at most one explicit command, then verify without toggling playback.
+    @MainActor public func control(playing: Bool, running: Bool, launch: () async throws -> Void,
+                                   state: () throws -> Bool?, send: () throws -> Void) async throws {
+        try Task.checkCancellation()
+        if !running {
+            guard playing else { return }
+            try await launch()
+        }
+        var sent = false
+        let deadline = ContinuousClock.now + .seconds(running ? 2 : 6)
+        repeat {
+            try Task.checkCancellation()
+            if let current = try state() {
+                if current == playing { return }
+                if !sent {
+                    try Task.checkCancellation()
+                    try send()
+                    sent = true
+                }
+            }
+            try await Task.sleep(for: .milliseconds(running ? 60 : 120))
+        } while .now < deadline
+        throw SallyError(sent ? "Couldn’t verify playback in " + rawValue + ". Check its queue or device." :
+            rawValue + " didn’t report its playback state.")
+    }
+
     public var bundle: String { self == .spotify ? "com.spotify.client" : "com.apple.Music" }
 }
 
@@ -59,8 +86,9 @@ public enum DesktopTask: Equatable, Sendable {
     }
 
     static func parse(_ text: String) -> Self? {
-        if let match = text.wholeMatch(of: #/(?i)(play|pause|resume|unpause)(?: (?:the |my )?(?:music|audio|playback|song|track))? (?:on |in )?(spotify|apple music)(?: playback| music| app)?(?: please)?/#) {
-            return .player(match.2.lowercased() == "spotify" ? .spotify : .music, playing: match.1.lowercased() != "pause")
+        if let match = text.wholeMatch(of: #/(?i)(play|pause|resume|unpause)(?: (?:the |my |some )?(?:music|audio|playback|song|track))? (?:on |in |from )?(?:the |my )?(spot[ -]?if[ -]?[iy]|apple[ -]?music)(?: playback| music| app)?(?: for me)?(?: please)?/#) {
+            let player: MusicPlayer = match.2.lowercased().hasPrefix("spot") ? .spotify : .music
+            return .player(player, playing: match.1.lowercased() != "pause")
         }
         if let match = text.wholeMatch(of: #/(?i)(?:(?:open(?: up)?|create|make|start|launch|give me) )?(?:a |one )?(?:new|another) ((?:google )?chrome|safari|(?:microsoft )?edge|brave|firefox)(?: browser)?(?: window)?(?: here| (?:on|in) (?:this|the current|the focused) (?:screen|monitor|display|window))?(?: please)?/#) {
             return .browserWindow(String(match.1))

@@ -11,7 +11,7 @@ extension Target {
             try await active.playSpotifyTrack(rank)
             return self
         case .player(let app, let playing):
-            try app.setPlaying(playing)
+            try await app.setPlaying(playing)
             return self
         case .browserWindow(let name):
             return try await newWindow(in: name)
@@ -253,32 +253,78 @@ extension NSScreen {
     }
 }
 
-private extension MusicPlayer {
-    @MainActor func setPlaying(_ playing: Bool) throws {
-        guard NSRunningApplication.runningApplications(withBundleIdentifier: bundle).contains(where: { !$0.isTerminated }) else {
-            throw SallyError(rawValue + " isn’t open.")
+extension MusicPlayer {
+    // Spotify exposes a state-specific menu even while another app has focus.
+    // A generic Play/Pause toggle cannot establish the current state.
+    @MainActor func playbackMenu() -> (item: AXUIElement, playing: Bool)? {
+        guard self == .spotify, AXIsProcessTrusted(),
+              let app = NSRunningApplication.runningApplications(withBundleIdentifier: bundle).first,
+              let bar = asElement(AXUIElementCreateApplication(app.processIdentifier).read("AXMenuBar")),
+              let roots = bar.read("AXChildren") as? [AXUIElement],
+              let root = roots.first(where: { $0.read("AXTitle") as? String == "Playback" }),
+              let menu = (root.read("AXChildren") as? [AXUIElement])?.first,
+              let items = menu.read("AXChildren") as? [AXUIElement] else { return nil }
+        let commands = items.filter {
+            ["Play", "Pause"].contains($0.read("AXTitle") as? String ?? "") && $0.read("AXEnabled") as? Bool == true
         }
-        // Only fixed bundle IDs and verbs can enter the script. Never activate or toggle.
-        let verb = playing ? "play" : "pause"
+        guard commands.count == 1, let item = commands.first,
+              let title = item.read("AXTitle") as? String, ["Play", "Pause"].contains(title) else { return nil }
+        return (item, title == "Pause")
+    }
+
+    @MainActor func setPlaying(_ playing: Bool) async throws {
+        let running = NSRunningApplication.runningApplications(withBundleIdentifier: bundle).contains { !$0.isTerminated }
+        var useMenu: Bool?
+        var menuDeadline = ContinuousClock.now
+        try await control(playing: playing, running: running, launch: {
+            guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle) else {
+                throw SallyError(rawValue + " isn’t installed.")
+            }
+            let config = NSWorkspace.OpenConfiguration()
+            config.activates = false
+            let app = try await NSWorkspace.shared.openApplication(at: url, configuration: config)
+            menuDeadline = .now + .seconds(1)
+            guard app.bundleIdentifier == bundle else { throw SallyError("Couldn’t verify " + rawValue + ".") }
+        }, state: {
+            if useMenu != false {
+                if let menu = playbackMenu() {
+                    useMenu = true
+                    return menu.playing
+                }
+                if useMenu == true || (self == .spotify && .now < menuDeadline) { return nil }
+                useMenu = false
+            }
+            return try script("return player state is playing")
+        }, send: {
+            if useMenu == true {
+                guard let menu = playbackMenu() else { throw SallyError("The playback menu changed.") }
+                guard menu.playing != playing else { return }
+                try Task.checkCancellation()
+                guard AXUIElementPerformAction(menu.item, "AXPress" as CFString) == .success else {
+                    throw SallyError("Spotify didn’t accept the playback command.")
+                }
+            } else if try script((playing ? "play" : "pause") + "\nreturn true") != true {
+                throw SallyError(rawValue + " didn’t accept the playback command.")
+            }
+        })
+    }
+
+    // The only inputs are fixed player bundle IDs and commands above.
+    @MainActor private func script(_ command: String) throws -> Bool? {
         let source = """
         tell application id "\(bundle)"
-            if not running then return false
-            if (player state is playing) is not \(playing) then \(verb)
-            repeat 15 times
-                if (player state is playing) is \(playing) then return true
-                delay 0.04
-            end repeat
-            return false
+            if not running then return missing value
+            \(command)
         end tell
         """
-        let name = rawValue
-        try Task.checkCancellation()
         var error: NSDictionary?
         let result = NSAppleScript(source: source)?.executeAndReturnError(&error)
         if error?[NSAppleScript.errorNumber] as? Int == -1743 {
-            throw SallyError("Allow Sally to control " + name + " in Privacy & Security → Automation.")
+            throw SallyError("Allow Sally to control " + rawValue + " in Privacy & Security → Automation.")
         }
-        guard result?.booleanValue == true else { throw SallyError("Couldn’t verify playback in " + name + ".") }
+        guard error == nil, let result, result.descriptorType == typeBoolean ||
+              result.descriptorType == typeTrue || result.descriptorType == typeFalse else { return nil }
+        return result.booleanValue
     }
 }
 

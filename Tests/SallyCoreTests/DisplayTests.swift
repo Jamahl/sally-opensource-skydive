@@ -3,6 +3,33 @@ import Testing
 @testable import SallyCore
 
 struct DisplayTests {
+    @Test func spokenApps() {
+        for phrase in ["play Spotify", "play spot if I", "play some music on Spotify", "resume my Spotify please"] {
+            #expect(Commands.parseSpeech(phrase) == [.desktop(.player(.spotify, playing: true))])
+        }
+        for phrase in ["open up Spotify", "open the Spotify app", "open Spotify for me", "open spot ify", "can you open Spotify please"] {
+            #expect(Commands.parseSpeech(phrase) == [.launch("Spotify")])
+        }
+        #expect(Commands.parseSpeech("type play spot if I") == [.type("play spot if I")])
+        #expect(Commands.parseSpeech("play my song by Spotify") != [.desktop(.player(.spotify, playing: true))])
+        #expect(SpokenApp.correction("devon", among: ["Devin", "Spotify"]) == "Devin")
+        #expect(SpokenApp.correction("devon", among: ["Devin", "Devon"]) == nil)
+        #expect(SpokenApp.correction("devon", among: ["Devin", "Devan"]) == nil)
+        #expect(SpokenApp.correction("devon", among: ["Demon"]) == nil)
+    }
+
+    @MainActor @Test func playerLifecycle() async throws {
+        var launches = 0, sends = 0
+        var states: [Bool?] = [nil, false, false, true]
+        try await MusicPlayer.spotify.control(playing: true, running: false, launch: { launches += 1 },
+            state: { states.removeFirst() }, send: { sends += 1 })
+        try await MusicPlayer.spotify.control(playing: true, running: true, launch: { launches += 1 },
+            state: { true }, send: { sends += 1 })
+        try await MusicPlayer.spotify.control(playing: false, running: false, launch: { launches += 1 },
+            state: { true }, send: { sends += 1 })
+        #expect(launches == 1 && sends == 1)
+    }
+
     @Test func namedPlayer() {
         for phrase in ["pause Spotify", "can you pause the music on Spotify", "pause Spotify please"] {
             let actions = Commands.parseSpeech(phrase)
