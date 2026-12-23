@@ -1,5 +1,8 @@
 import AppKit
 import Carbon
+#if canImport(SallyCore)
+import SallyCore
+#endif
 
 /// A close control must belong to the obstructing page surface. Never infer
 /// consent from a dismissal request, or press a browser window/tab close button.
@@ -10,7 +13,7 @@ private struct PageOverlay {
     let bounds: CGRect
     let modal: Bool
 
-    private static let dismiss = #/^(?:[x×✕✖✗]|not now|maybe later|(?:close|dismiss|hide|collapse)(?: (?:the|this))?(?: (?:cookies?|consent|privacy|donation|support|fundraising|newsletter|subscription|promo|promotional|advertising))?(?: (?:banner|message|notice|notification|prompt|dialog|pop[ -]?up|modal|overlay|ad|advertisement|button|panel))?)$/#
+    private static let dismiss = #/^(?:[x×✕✖✗]|not now|maybe later|(?:close|dismiss|hide|collapse|minimi[sz]e)(?: (?:the|this))?(?: (?:cookies?|consent|privacy|appeal|donation|support|fundraising|newsletter|subscription|promo|promotional|advertising))?(?: (?:banner|message|notice|notification|prompt|dialog|pop[ -]?up|modal|overlay|ad|advertisement|button|panel))?)$/#
     private static let surface = #/(?:^|[ _-])(?:overlay|banner|modal|popup|pop-up|popover|bottom-sheet|sticky|toast|interstitial|consent|cookies?|fundraising|donation)(?:$|[ _-])/#
 
     static func matchesButton(_ label: ControlLabel, element: AXUIElement) -> Bool {
@@ -45,7 +48,12 @@ private struct PageOverlay {
             guard let rect = node.frame?.intersection(viewport), !rect.isEmpty,
                   rect.contains(CGPoint(x: frame.midX, y: frame.midY)) else { continue }
             let edge = rect.minY <= viewport.minY + 32 || rect.maxY >= viewport.maxY - 32
-            let strip = edge && rect.width >= viewport.width * 0.4 && rect.height >= 36 && rect.height <= viewport.height * 0.65
+            // A small inline notice can sit inside a main column clipped to
+            // the viewport edge. Never count the whole column as its panel.
+            if node.subrole == "AXLandmarkMain" { continue }
+            let named = label.name.lowercased().contains("banner")
+            let strip = (edge || named) && rect.width >= viewport.width * 0.4 &&
+                rect.height >= 36 && rect.height <= viewport.height * 0.65
             let hint = (node.classes + [element.read("AXDOMIdentifier") as? String ?? ""]).joined(separator: " ").lowercased()
             guard modal || (node.rawRole != "AXWebArea" && (strip || hint.contains(surface))) else { continue }
             if candidate == nil || modal {
@@ -61,7 +69,7 @@ private struct PageOverlay {
         let topic: Regex<Substring>
         switch request {
         case _ where request.contains(#/\b(?:cookies?|consent|privacy)\b/#): topic = #/\b(?:cookies?|consent|privacy|tracking)\b/#
-        case _ where request.contains(#/\b(?:donation|fundraising|support)\b/#): topic = #/\b(?:support|donat\w+|contribut\w+|fundrais\w+)\b/#
+        case _ where request.contains(#/\b(?:appeal|donation|fundraising|support)\b/#): topic = #/\b(?:appeal|support|donat\w+|contribut\w+|fundrais\w+)\b/#
         case _ where request.contains(#/\b(?:subscription|newsletter|sign[ -]?up)\b/#): topic = #/\b(?:subscrib\w*|subscription|newsletter|sign[ -]?up)\b/#
         case _ where request.contains(#/\b(?:ad|advertising|promo(?:tional)?)\b/#): topic = #/\b(?:ad|advertis\w+|promo\w*|sponsored)\b/#
         default: return true
@@ -82,9 +90,9 @@ private struct PageOverlay {
 }
 
 extension MacControls {
-    func dismissOverlay(_ request: String) throws {
-        let window = try windowIdentity()
-        let state = try scan(in: window, useCache: false)
+    func overlayTarget(_ description: String, in window: WindowIdentity) throws -> (button: AXUIElement, label: ControlLabel, viewport: CGRect) {
+        let state = try scan(in: window, useCache: false, overlaysOnly: true)
+        let request = try Commands.pageOverlay(description, at: window.document.flatMap(URL.init(string:)) ?? state.pageURL)
         guard browser, let page = state.page, let viewport = Node(page)?.frame, !viewport.isEmpty,
               state.complete, !IsSecureEventInputEnabled() else {
             throw ControlError("I couldn’t verify the visible page. Point at the close button.")
@@ -98,6 +106,13 @@ extension MacControls {
                   state.panels[.dialog] == nil || panel.modal, panel.matches(request, viewport: viewport) else { continue }
             choices.append(panel)
         }
+        // A large obstruction wins over narrow notices. Comparable panels
+        // still require a location or topic instead of guessing by tree order.
+        let area = viewport.width * viewport.height
+        let large = choices.filter { $0.bounds.width * $0.bounds.height >= area * 0.20 }
+        if let dominant = large.first, choices.allSatisfy({
+            $0.panel == dominant.panel || (!$0.modal && $0.bounds.width * $0.bounds.height < area * 0.10)
+        }) { choices = large }
         guard let choice = choices.first else {
             if request.contains("cookie") || state.targets.contains(where: {
                 $0.label.onPage && $0.label.name.lowercased().contains(#/\b(?:accept all|reject all|manage cookies|cookie settings)\b/#)
@@ -113,10 +128,19 @@ extension MacControls {
               PageOverlay.find(choice.button, label: choice.label, page: page, viewport: viewport)?.panel == choice.panel else {
             throw ControlError("The banner moved or is covered. Try again.")
         }
+        return (choice.button, choice.label, viewport)
+    }
+
+    func dismissOverlay(_ request: String) throws {
+        let window = try windowIdentity()
+        let choice = try overlayTarget(request, in: window)
+        let viewport = choice.viewport
         try pressPageButton(choice.button, label: choice.label, in: window)
         guard try awaitChange(timeout: 0.7, {
             guard let button = Node(choice.button), let rect = button.frame else { return true }
-            return rect.intersection(viewport).height <= 1 || !rect.intersects(viewport)
+            if rect.intersection(viewport).height <= 1 || !rect.intersects(viewport) { return true }
+            return button.label?.name.lowercased().hasPrefix("expand") == true &&
+                choice.label.name.lowercased().hasPrefix("collapse")
         }), try windowIdentity() == window else {
             throw ControlError("I couldn’t confirm the banner closed. Check the page before continuing.")
         }

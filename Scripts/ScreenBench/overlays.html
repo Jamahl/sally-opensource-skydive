@@ -39,6 +39,16 @@ main{margin:140px auto;width:680px}button{font:inherit;padding:6px 15px}
   <div class="upper">Try our newsletter <button>Dismiss</button></div>
   <div class="lower">Support our work <button data-result="Bottom dismissed">Close</button></div>
 </template>
+<template>
+  <div class="upper" style="top:40%;padding:6px">
+    You are viewing the UK homepage <button aria-label="Close banner">×</button>
+  </div>
+  <div id="stories"></div>
+  <aside class="lower" style="height:40vh">
+    <button aria-label="Collapse banner" data-result="Appeal collapsed"><svg width="20" height="12" aria-hidden="true"><path d="M1 1L10 11L19 1" fill="none" stroke="white"/></svg></button>
+    Final days of our year-end appeal. <button>Continue</button>
+  </aside>
+</template>
 <section></section>
 <script>
 const result = document.querySelector("output")
@@ -50,11 +60,16 @@ document.onclick = event => {
   if (!button || result.value === "Unexpected action") return
   if (button.id === "advance" && step < tests.length) {
     panels.replaceChildren(tests[step++].content.cloneNode(true))
+    const stories = document.querySelector("#stories")
+    if (stories) stories.innerHTML = "<div><p>Article text</p></div>".repeat(2200)
     result.value = "Example " + step
     return
   }
   result.value = button.dataset.result ?? "Unexpected action"
-  if (button.dataset.result) button.parentElement.remove()
+  if (button.dataset.result === "Appeal collapsed") {
+    button.setAttribute("aria-label", "Expand banner")
+    button.parentElement.style.height = "36px"
+  } else if (button.dataset.result) button.parentElement.remove()
 }
 document.querySelector("#advance").click()
 </script>

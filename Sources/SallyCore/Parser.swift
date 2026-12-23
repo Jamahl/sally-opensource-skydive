@@ -28,7 +28,7 @@ extension Commands {
         static let enterText = #/(?i)enter +(.+)/#
         static let chain = #/(?i)(?:[,.]? +(?:and +)?then(?:,? +|$)|(?:[,.] +(?:and +)?| +and +)(?=(?:please +)?(?:open|launch|switch to|visit|navigate to|browse to|go to|new tab|next tab|previous tab|close (?:this |the )?(?:current )?tab|scroll|click|tap|press|type|dictate|fill|focus|enter|set|turn|mute|unmute|volume|search for|refresh|go back|next field|previous field|play|pause|resume|cut|copy|paste|highlight|select|undo|redo|bold|italicize|underline)\b))/#
         static let selection = #/(?i)(?:high ?light|select)(?: +(.+?))?(?: +please)?/#
-        static let overlay = #/(?:close|dismiss|hide|remove|clear|get rid of|make) (?:the |this |that )?((?:(?:top|bottom) )?(?:(?:cookies?(?: consent)?|consent|privacy|donation|fundraising|support|subscription|newsletter|sign[ -]?up|ad|advertising|promo(?:tional)?|website|web ?page) )?(?:banner|pop[ -]?up|overlay|modal|prompt|notice|dialog(?: box)?)(?: (?:on|at|from) (?:the |this )?(?:top|bottom|page|screen)(?: of (?:the |this )?(?:page|screen))?)?)(?: go away| out of the way)?(?: please)?/#
+        static let overlay = #/(?:close|dismiss|collapse|minimi[sz]e|hide|remove|clear|get rid of|make) (?:the |this |that )?((?:(?:top|bottom) )?(?:(?:cookies?(?: consent)?|consent|privacy|appeal|donation|fundraising|support|subscription|newsletter|sign[ -]?up|ad|advertising|promo(?:tional)?|website|web ?page) )?(?:banner|pop[ -]?up|overlay|modal|prompt|notice|dialog(?: box)?)(?: (?:on|at|from) (?:the |this )?(?:top|bottom|page|screen)(?: of (?:the |this )?(?:page|screen))?)?)(?: go away| out of the way)?(?: please)?/#
         static let addressSelection = #/(?:select|highlight|focus(?: on)?) (?:the |this |current )?(?:address bar|web address|url bar|browser address bar)(?: for me)?(?: please)?/#
         static let negativeCommand = #/(?i)^(?:(?:can|could|would) you )?(?:please )?(?:don['’]t|do not|not|no need to) (?:open|search|close|scroll|switch|reload|refresh|click|hover|double[ -]click|right[ -]click|drag|rename|create|move|go|press|tap|delete|send|submit|copy|cut|paste|select|highlight|visit|navigate)\b/#
         static let retractable = #/(?i)^(?:(?:can|could|would) (?:you|i|we) )?(?:please )?(?:open|search|close|create|get|scroll|switch|move|refresh|reload|go|click|press|tap|delete|send|submit|copy|cut|paste|select|highlight|visit|navigate|give|i need|i want)\b/#
@@ -367,9 +367,11 @@ extension Commands {
         }
         // An unqualified banner in a browser can be part of the webpage.
         // A named system sender still belongs to Notification Center.
-        if let overlay = lower.wholeMatch(of: Phrase.overlay),
+        let scope = pageScope(lower)
+        if let overlay = (scope?.command ?? lower).wholeMatch(of: Phrase.overlay),
            !lower.hasPrefix("make ") || lower.contains(" go away") {
-            return .dismissOverlay(String(overlay.1).replacing(#/pop[ -]up/#, with: "popup"))
+            let surface = String(overlay.1).replacing(#/pop[ -]up/#, with: "popup")
+            return .dismissOverlay(surface + (scope.map { " on " + $0.site } ?? ""))
         }
         if let action = desktopAction(lower) { return action }
         if let action = followUpShortcut(lower, spoken: spoken) ?? conversationalShortcut(lower) { return action }

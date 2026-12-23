@@ -39,7 +39,7 @@ func check(_ command: String, result: String, rejection: String? = nil) throws {
 }
 
 do {
-    for example in 1...4 {
+    for example in 1...5 {
         guard try controls.windowIdentity() == original else { throw ControlError("Lost the test tab.") }
         let state = try controls.scan(in: original, useCache: false)
         guard let advance = state.targets.first(where: { $0.label.name == "Next example" }) else { exit(2) }
@@ -51,6 +51,7 @@ do {
         case 1: try check("Can you get rid of that banner?", result: "Donation dismissed")
         case 2: try check("Dismiss the cookie banner", result: "Cookies dismissed")
         case 3: try check("Close that popup", result: "Example 3", rejection: "cookie option")
+        case 5: try check("Close that banner", result: "Appeal collapsed")
         default:
             try check("Get rid of the banner", result: "Example 4", rejection: "Several banners")
             try check("Close the bottom banner", result: "Bottom dismissed")

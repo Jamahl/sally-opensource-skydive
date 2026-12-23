@@ -1158,7 +1158,7 @@ struct MacControls {
     }
 
     func scan(in window: WindowIdentity, linksOnly: Bool = false, planning: Bool = false, useCache: Bool = true,
-              section: String? = nil, budget: TimeInterval = 1.2, author: AuthorLookup? = nil) throws -> ControlSnapshot {
+              section: String? = nil, budget: TimeInterval = 1.2, author: AuthorLookup? = nil, overlaysOnly: Bool = false) throws -> ControlSnapshot {
         var author = author
         if useCache, !planning, !linksOnly, let cached, !cached.forPlanning, cached.window == window, ContinuousClock.now - cached.created < .milliseconds(1200) {
             return cached
@@ -1176,13 +1176,24 @@ struct MacControls {
         var numbered = NumberedLinks()
         var headings = [SectionHeading]()
         if linksOnly { numbered.beginPage(window.document.flatMap(URL.init(string:))) }
+        var pruned = 0
         let deadline = ProcessInfo.processInfo.systemUptime + budget
         while let (element, bounds, parent, inherited) = pending.popLast() {
             try Task.checkCancellation()
-            guard seen.count < 2000, ProcessInfo.processInfo.systemUptime < deadline else {
+            guard seen.count - pruned < 2000, ProcessInfo.processInfo.systemUptime < deadline else {
                 return ControlSnapshot(window: window, targets: targets, complete: false, page: page, pageURL: pageURL, excerpts: excerpts, panels: panels, numbered: numbered)
             }
             guard seen.insert(element).inserted, let node = Node(element) else { continue }
+            // Long news pages expose thousands of descendants clamped to a
+            // one-pixel edge. Skip those branches before they exhaust the scan.
+            if overlaysOnly, parent != nil {
+                if ["AXStaticText","AXImage","AXLink","AXLineBreak"].contains(node.rawRole) || node.role == "field" { continue }
+                if let rect = node.frame, rect.width > 0, rect.height <= 1,
+                   rect.minY >= bounds.maxY - 1 || rect.maxY <= bounds.minY + 1 {
+                    pruned += 1
+                    continue
+                }
+            }
             // Browser trees contain entire articles and virtualized lists below the viewport.
             // Skip their descendants for every scan, including speech prefetch and form entry.
             if let frame = node.frame, !frame.isEmpty, !bounds.intersects(frame),

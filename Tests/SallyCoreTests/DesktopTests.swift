@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 import SallyCore
 
@@ -106,6 +107,19 @@ import SallyCore
         #expect(VisibleBanner.sameName("anti gravity", "Antigravity"))
         #expect(!VisibleBanner.sameName("anti gravity", "Antigravity is installing an update"))
         #expect(!VisibleBanner.sameName("gravity", "Antigravity"))
+    }
+
+    @Test func namedSiteOverlays() throws {
+        let phrase = "close that banner on the Guardian"
+        #expect(Commands.parseSpeech(phrase) == [.dismissOverlay("banner on the guardian")])
+        #expect(!Commands.unresolvedNotification(phrase))
+        #expect(Commands.parseSpeech("collapse the appeal banner") == [.dismissOverlay("appeal banner")])
+        #expect(Commands.parseSpeech("dismiss that cookie banner on example.com") == [.dismissOverlay("cookie banner on example.com")])
+        #expect(try Commands.pageOverlay("banner on the guardian", at: URL(string: "https://www.theguardian.com/uk")) == "banner")
+        #expect(try Commands.pageOverlay("cookie banner on example.com", at: URL(string: "https://www.example.com/")) == "cookie banner")
+        #expect(throws: SallyError.self) { try Commands.pageOverlay("banner on the guardian", at: URL(string: "https://theguardian.com.example.org/")) }
+        #expect(Commands.parseSpeech("close the settings banner") == [.dismissNotification("settings", bannerOnly: true)])
+        #expect(Commands.parseSpeech("type close that banner on the Guardian") == [.type(phrase)])
     }
 
     @Test func pageOverlays() {

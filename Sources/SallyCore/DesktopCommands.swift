@@ -32,8 +32,34 @@ extension Commands {
         return .dismissNotification(query, bannerOnly: bannerOnly)
     }
 
+    // Preserve an explicit site until execution, when we know the active tab.
+    static func pageScope(_ text: String) -> (command: String, site: String)? {
+        guard text.utf8.count <= 256, text.contains(#/(?i) (?:on|in) /#),
+              let match = text.wholeMatch(of: #/(?i)(.*?\b(?:banner|pop[ -]?up|overlay|modal|notice|dialog)) (?:on|in) ([\p{L}\d][\p{L}\d .'-]{0,75}?)(?: please)?[?!\.]?/#),
+              !match.2.contains(#/(?i)\b(?:page|screen|top|bottom|right|left|and|then|except|but)\b/#) else { return nil }
+        return (String(match.1), String(match.2))
+    }
+
+    public static func pageOverlay(_ request: String, at url: URL?) throws -> String {
+        guard let scope = pageScope(request) else { return request }
+        guard let host = url?.host?.lowercased(), ["http","https"].contains(url?.scheme) else {
+            throw SallyError("Bring the requested website to the front.")
+        }
+        let site = scope.site.lowercased()
+        if case .visit(let address) = navigation("open " + site), let domain = URL(string: address)?.host {
+            guard host == domain || host.hasSuffix("." + domain) else { throw SallyError("Bring " + site + " to the front.") }
+        } else {
+            let parts = host.split(separator: ".")
+            let key = site.filter { $0.isLetter || $0.isNumber }
+            guard parts.count >= 2, parts[parts.count - 2].filter({ $0 != "-" }) == key else {
+                throw SallyError("Bring " + site + " to the front.")
+            }
+        }
+        return scope.command
+    }
+
     private static func isPageBanner(_ text: String) -> Bool {
-        text.contains(#/(?i)\b(?:cookie|consent|ad|advertising|promo|promotional|website|web ?page|on (?:this|the) page)\b/#)
+        pageScope(text) != nil || text.contains(#/(?i)\b(?:appeal|donation|fundraising|cookies?|consent|ad|advertising|promo|promotional|website|web ?page|on (?:this|the) page)\b/#)
     }
 
     // Never ask a foreground-window planner to guess a close button for an unresolved system request.
