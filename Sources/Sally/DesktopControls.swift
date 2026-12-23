@@ -13,16 +13,20 @@ extension Target {
             return try await newWindow(in: name)
         case .gesture: throw SallyError("Pick a visible control before using the mouse.")
         case .arrange(let layout):
+            return try await desktop(.place(WindowPlacement(size: .layout(layout))))
+        case .place(let placement):
             guard let main = NSScreen.screens.first, let current = try await locked().identity,
                   let frame = Node(current.element)?.frame,
-                  let screen = NSScreen.screens.max(by: {
+                  let origin = NSScreen.screens.max(by: {
                       $0.overlap(frame, top: main.frame.maxY) < $1.overlap(frame, top: main.frame.maxY)
-                  }), screen.overlap(frame, top: main.frame.maxY) > 0 else {
+                  }), origin.overlap(frame, top: main.frame.maxY) > 0 else {
                 throw SallyError("No visible window to arrange.")
             }
+            let screen = try origin.destination(placement.display)
             var area = screen.visibleFrame
             area.origin.y = main.frame.maxY - area.maxY
-            try await arrange(current, frame: layout.frame(in: area, current: frame), resize: layout != .center)
+            let goal = placement.frame(in: area, current: frame)
+            try await arrange(current, frame: goal, resize: goal.size != frame.size)
             return self
         case .file(let task):
             let source = try await performFile(task)
@@ -70,17 +74,45 @@ extension Target {
         // Chrome can report a new window origin before the page's controls move.
         let page = controls.browser ? try controls.taskSnapshot(forPlanner: true).page : nil
         try Task.checkCancellation()
-        if resize, AXUIElementSetAttributeValue(element, "AXSize" as CFString, extent) != .success { throw unavailable }
-        guard AXUIElementSetAttributeValue(element, "AXPosition" as CFString, point) == .success else { throw unavailable }
-        for _ in 0..<20 {
-            if let actual = Node(try controls.windowIdentity().element)?.frame,
-               abs(actual.minX - frame.minX) < 4, abs(actual.minY - frame.minY) < 4,
-               abs(actual.width - frame.width) < 4, abs(actual.height - frame.height) < 4 {
-                if let page, let bounds = Node(page)?.frame, !actual.insetBy(dx: -4, dy: -4).contains(bounds) {
-                    try await Task.sleep(for: .milliseconds(35))
-                    continue
+        // Enhanced UI can report the requested frame while animating from the
+        // previous one. A second write would then restore the old dimensions.
+        let root = AXUIElementCreateApplication(pid)
+        let enhanced = "AXEnhancedUserInterface" as CFString
+        let restore = root.read("AXEnhancedUserInterface") as? Bool == true &&
+            AXUIElementSetAttributeValue(root, enhanced, kCFBooleanFalse) == .success
+        defer { if restore { AXUIElementSetAttributeValue(root, enhanced, kCFBooleanTrue) } }
+        func set(_ attribute: String, _ value: AXValue) throws {
+            guard try controls.windowIdentity() == window,
+                  AXUIElementSetAttributeValue(element, attribute as CFString, value) == .success else { throw unavailable }
+        }
+        func matchesSize(_ actual: CGRect) -> Bool {
+            abs(actual.width - size.width) < 4 && abs(actual.height - size.height) < 4
+        }
+        if resize {
+            // The source screen can constrain the size until the window crosses over.
+            if let old = Node(element)?.frame, !old.intersects(frame) {
+                try set("AXPosition", point)
+                try await Task.sleep(for: .milliseconds(65))
+            }
+            try set("AXSize", extent)
+            for _ in 0..<5 {
+                if let rect = Node(try controls.windowIdentity().element)?.frame, matchesSize(rect) { break }
+                try await Task.sleep(for: .milliseconds(20))
+            }
+        }
+        try set("AXPosition", point)
+        for attempt in 0..<20 {
+            if let actual = Node(try controls.windowIdentity().element)?.frame {
+                if matchesSize(actual), abs(actual.minX - frame.minX) < 4, abs(actual.minY - frame.minY) < 4 {
+                    if let page, let bounds = Node(page)?.frame, !actual.insetBy(dx: -4, dy: -4).contains(bounds) {
+                        try await Task.sleep(for: .milliseconds(35))
+                        continue
+                    }
+                    return
                 }
-                return
+                if resize && attempt == 2 && !matchesSize(actual) {
+                    try set("AXSize", extent)
+                }
             }
             try await Task.sleep(for: .milliseconds(35))
         }
@@ -115,6 +147,24 @@ extension Target {
 }
 
 private extension NSScreen {
+    @MainActor func destination(_ display: WindowPlacement.Display) throws -> NSScreen {
+        if display == .current { return self }
+        let candidates = NSScreen.screens.filter { screen in
+            switch display {
+            case .current: return false
+            case .other: return screen != self
+            case .left: return screen.frame.midX < frame.midX
+            case .right: return screen.frame.midX > frame.midX
+            case .laptop, .external:
+                guard let id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber else { return false }
+                return (CGDisplayIsBuiltin(id.uint32Value) != 0) == (display == .laptop)
+            }
+        }
+        guard !candidates.isEmpty else { throw SallyError("No matching display. Check your display arrangement.") }
+        guard candidates.count == 1 else { throw SallyError("Several displays match. Try the left, right or built-in screen.") }
+        return candidates[0]
+    }
+
     func overlap(_ rect: CGRect, top: CGFloat) -> CGFloat {
         var screen = frame
         screen.origin.y = top - screen.maxY

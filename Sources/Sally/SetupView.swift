@@ -275,6 +275,7 @@ struct SetupView: View {
         ("Controls", "“Click preview”   ·   “Focus city”"),
         ("Select", "“Highlight the last three words”   ·   “Select this sentence”   ·   “Highlight blue shoes”"),
         ("Edit", "“Select all and copy it”   ·   “Cut that”   ·   “Paste here”   ·   “Undo that”"),
+        ("Displays", "“Move this window to the other screen”   ·   “Resize it to 75%”   ·   “Make this window bigger”"),
         ("Window layout", "“Snap this window to the left”   ·   “Center this window”   ·   “Maximize this window”"),
         ("Finder", "“Show the latest PDF in Downloads”   ·   “Create a folder called Projects in Documents”"),
         ("Named controls", "“Hover over Preview”   ·   “Right click Inbox”   ·   “Drag Card to Tray”"),

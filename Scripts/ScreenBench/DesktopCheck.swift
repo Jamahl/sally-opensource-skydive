@@ -67,6 +67,17 @@ import SallyCore
                 throw SallyError("Wrong display or moved the wrong window.")
             }
             print("PASS moved only the new window across displays")
+            for phrase in ["move this window to the other screen", "resize this window to 1000 by 700",
+                           "move this window to the other display and maximize it", "resize it to 75 percent"] {
+                guard case .desktop(let task) = Commands.parseSpeech(phrase)?.first else { throw SallyError("Missing command") }
+                let active = try await Target(app).locked()
+                guard active.identity?.element == after.element else { throw SallyError("Fixture lost focus") }
+                _ = try await active.desktop(task)
+                guard Node(before.element)?.frame == rect, let actual = Node(after.element)?.frame else {
+                    throw SallyError("Original window changed")
+                }
+                print("PASS", phrase, actual)
+            }
             return
         }
         let menus = try target.menuChoices(for: "View zoom")

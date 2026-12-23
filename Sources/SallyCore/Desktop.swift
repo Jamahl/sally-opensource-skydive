@@ -37,6 +37,7 @@ public enum MusicPlayer: String, Sendable {
 public enum DesktopTask: Equatable, Sendable {
     case gesture(Gesture, String, String?)
     case arrange(Layout)
+    case place(WindowPlacement)
     case file(FileRequest)
     case player(MusicPlayer, playing: Bool)
     case browserWindow(String)
@@ -46,6 +47,7 @@ public enum DesktopTask: Equatable, Sendable {
         case .gesture(let kind, let source, let destination):
             kind.label + " " + source + (destination.map { " to " + $0 } ?? "")
         case .arrange(let layout): "Arrange current window · " + layout.rawValue
+        case .place(let placement): "Position focused window · " + placement.display.rawValue + " display"
         case .file(let task): task.description
         case .player(let app, let playing): (playing ? "Play " : "Pause ") + app.rawValue
         case .browserWindow(let app): "New " + app + " window on the focused display"
@@ -58,6 +60,10 @@ public enum DesktopTask: Equatable, Sendable {
         }
         if let match = text.wholeMatch(of: #/(?i)(?:(?:open(?: up)?|create|make|start|launch|give me) )?(?:a |one )?(?:new|another) ((?:google )?chrome|safari|(?:microsoft )?edge|brave|firefox)(?: browser)?(?: window)?(?: here| (?:on|in) (?:this|the current|the focused) (?:screen|monitor|display|window))?(?: please)?/#) {
             return .browserWindow(String(match.1))
+        }
+        if let placement = WindowPlacement.parse(text) {
+            if placement.display == .current, case .layout(let layout) = placement.size { return .arrange(layout) }
+            return .place(placement)
         }
         if let request = FileRequest(text) { return .file(request) }
         if let m = text.wholeMatch(of: #/(?i)(?:move|snap|tile|put|position) (?:the |this |my |current )?window (?:to |on )?(?:the )?(left|right|top|bottom|center)(?: half| side)?(?: of (?:the |my )?screen)?/#),
