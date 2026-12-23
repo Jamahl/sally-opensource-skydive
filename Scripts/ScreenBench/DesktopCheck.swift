@@ -103,7 +103,7 @@ import SallyCore
                 print("PASS inventory, other-display question and exact same-app window focus")
                 return
             }
-            for phrase in ["move that browser window to my other screen", "move that browser window to my other display", "move this window to the other screen", "resize this window to 1000 by 700",
+            for phrase in ["make this browser screen go to the other display", "get that web browser onto the second monitor", "move that browser window to my other screen", "move that browser window to my other display", "move this window to the other screen", "resize this window to 1000 by 700",
                            "move this window to the other display and maximize it", "resize it to 75 percent"] {
                 guard case .desktop(let task) = Commands.parseSpeech(phrase)?.first else { throw SallyError("Missing command") }
                 let active = try await Target(app).locked()

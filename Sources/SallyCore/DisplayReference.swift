@@ -7,9 +7,9 @@ public struct DisplayReference: Sendable {
     public let label: String
 
     public init?(_ phrase: String) {
-        guard let match = phrase.wholeMatch(of: #/(?i)(?:(.+?) (?:on |in |of )?)?(?:the |my )?(other|second|external|built[ -]in|macbook|laptop|left|right) (?:monitor|display|screen)(?: please)?[?.!]?/#) else { return nil }
+        guard let match = phrase.wholeMatch(of: #/(?i)(?:(.+?) (?:on |in |of )?)?(?:the |my )?(other|another|second|external|built[ -]in|macbook|laptop|left|right)(?:[ -]hand)? (?:monitor|display|screen)(?: please)?[?.!]?/#) else { return nil }
         let value = match.2.lowercased()
-        display = WindowPlacement.Display(rawValue: value) ?? (value == "second" ? .other : .laptop)
+        display = WindowPlacement.Display(rawValue: value) ?? (["second","another"].contains(value) ? .other : .laptop)
         subject = String(match.1 ?? "")
         label = value + " display"
     }

@@ -91,9 +91,11 @@ extension GoalRequest {
     }
 
     func availableTools(image: Bool) -> [GoalStep.Tool] {
+        if !readOnly, !pageLookup, WindowPlacement.transfer(goal, planned: true) != nil {
+            return history.isEmpty ? [.arrange, .ask] : [.done, .ask]
+        }
         // A display transfer cannot be satisfied by tiling on the current screen.
-        let transfer = goal.contains(#/(?i)\b(move|send|transfer|shift|bring|put|take|switch)\b/#) &&
-            goal.contains(#/(?i)\b(other|second|another|external|built[ -]in|laptop|macbook|left|right)(?:[ -]hand)? (?:screen|monitor|display)\b/#)
+        let transfer = goal.contains(#/(?i)\b(other|second|another|external|built[ -]in|laptop|macbook|left|right)(?:[ -]hand)? (?:screen|monitor|display)\b/#)
         let browser = !screen.site.isEmpty || screen.app.contains(#/(?i)chrome|safari|firefox|edge|brave|arc|vivaldi|opera/#)
         return GoalStep.Tool.allCases.filter { tool in
             if readOnly && ![.ask, .done, .inspect].contains(tool) { return false }
@@ -131,6 +133,10 @@ extension GoalRequest {
             guard parts.count == 2, screen.menus?.contains(value) == true else { throw invalid }
             return .menu(parts[0], parts[1])
         case .arrange:
+            if let transfer = WindowPlacement.transfer(goal, planned: true) {
+                guard key == "transfer" else { throw invalid }
+                return .desktop(.place(transfer))
+            }
             guard let layout = Layout(rawValue: key) else { throw invalid }
             return .desktop(.arrange(layout))
         case .file:

@@ -39,16 +39,56 @@ public struct WindowPlacement: Equatable, Sendable {
                       y: min(max(y, area.minY), area.maxY - height), width: width, height: height)
     }
 
-    // Resolve the subject once, independently of the requested window operation.
-    static func command(_ text: String) -> DesktopTask? {
-        var line = text.lowercased().replacing(#/ please$/#, with: "")
-        guard line.contains(#/^(?:make|set|put|take|switch|enter|exit|leave|get|go|full(?:screen)?|move|send|shift|bring|transfer|resize|size|maximi[sz]e|cent(?:er|re)|snap|tile|position)\b/#) else { return nil }
+    // Bind the subject and destination independently. A browser "screen" is
+    // a window, while the final "other screen" describes a physical display.
+    private static func subject(_ input: String) -> (line: String, browser: String?) {
+        var line = input
         var browser: String?
-        if let subject = line.firstMatch(of: #/\b(?:(?:the|this|that|my) )?(?:(?:current|active|focused) )?(?:window|((?:web )?browser|(?:google )?chrome|safari|(?:microsoft )?edge|brave|firefox|arc)(?: browser)?(?: window)?)\b/#) {
+        if let subject = line.firstMatch(of: #/\b(?:(?:the|this|that|my) )?(?:(?:current|active|focused) )?(?:window|((?:web )?browser|(?:google )?chrome|safari|(?:microsoft )?edge|brave|firefox|arc)(?: browser)?(?: window| screen)?)\b/#) {
             browser = subject.1.map { String($0).replacing(#/^(?:web|google|microsoft) /#, with: "") }
             line.replaceSubrange(subject.range, with: "it")
         }
-        line = line.replacing(#/\b(?:this|that)\b(?! (?:screen|display|monitor)\b)/#, with: "it")
+        if browser == nil {
+            line = line.replacing(#/\b(?:this|that)\b(?! (?:screen|display|monitor)\b)/#, with: "it")
+        }
+        return (line, browser)
+    }
+
+    static func transfer(_ text: String, planned: Bool = false) -> Self? {
+        guard text.utf8.count <= 320, text.contains(#/(?i)\b(?:screen|display|monitor)\b/#) else { return nil }
+        let input = text.lowercased().replacing(#/[.!?]$/#, with: "").replacing(#/ please$/#, with: "")
+            .replacing(#/^(?:would you mind |mind |(?:can|could|would) (?:you|we) )?(?:please )?(?:just )?/#, with: "")
+            .replacing(#/^moving /#, with: "move ")
+            .replacing(#/^putting /#, with: "put ")
+            .replacing(#/^sending /#, with: "send ")
+        let parts = input.split(separator: #/,? (?:and then|and|then) /#, maxSplits: 1)
+        guard let first = parts.first, let reference = DisplayReference(String(first)) else { return nil }
+        let (phrase, browser) = subject(reference.subject)
+        // DisplayReference removes "on" but leaves directional prepositions.
+        let intent = phrase.replacing(#/ (?:to|onto|over to|over onto)$/#, with: "")
+        let direct = intent.wholeMatch(of: #/(?:(?:i (?:want|need) you to |i['’]d like you to )?(?:move|send|put|shift|bring|transfer|take|switch|relocate|slide|drag|carry) it(?: over| across)?|(?:make|get|have|let|i want|i need|i['’]d like) it(?: (?:to )?(?:go|move|switch|appear|show up|be|be moved|sent|moved))?(?: over| across)?)/#) != nil
+        if !direct {
+            // For less familiar wording the model can decide the intent only.
+            // Never let it invent the window, destination or additional steps.
+            guard planned, phrase.contains(#/\bit\b/#),
+                  phrase.contains(#/\b(?:move|send|put|bring|shift|transfer|relocate|go|moved)\b/#),
+                  !phrase.contains(#/\b(?:not|never|don['’]t|no|without|instead|type|write|enter|say|dictate|search|click|open|close|screen|monitor|display|window|browser|tab|file|folder|text|selection|link|cursor|mouse|document|button|image|photo|video|how|why)\b/#),
+                  phrase.matches(of: #/\bit\b/#).count == 1 else { return nil }
+        }
+        let size: Size
+        if parts.count == 2 {
+            let tail = subject(String(parts[1]))
+            guard tail.browser == nil || tail.browser == browser, let requested = resize(tail.line) else { return nil }
+            size = requested
+        } else { size = .keep }
+        return Self(display: reference.display, size: size, browser: browser)
+    }
+
+    static func command(_ text: String) -> DesktopTask? {
+        if let placement = transfer(text) { return .place(placement) }
+        let input = text.lowercased().replacing(#/ please$/#, with: "")
+        guard input.contains(#/^(?:make|set|put|take|switch|enter|exit|leave|get|go|full(?:screen)?|move|send|shift|bring|transfer|resize|size|maximi[sz]e|cent(?:er|re)|snap|tile|position)\b/#) else { return nil }
+        let (line, browser) = subject(input)
         if line.contains(#/\bfull[ -]?screen\b/#) {
             let mode = line.replacing(#/full[ -]?screen(?: mode)?/#, with: "fullscreen")
             if mode.wholeMatch(of: #/(?:(?:make|set|put|take|switch|go) it (?:to |into |in )?fullscreen|(?:enter |go |go into |switch to )?fullscreen(?: (?:for |on |in )?it)?|it fullscreen)/#) != nil {
@@ -58,15 +98,6 @@ public struct WindowPlacement: Equatable, Sendable {
                 return .fullScreen(false, browser: browser)
             }
             return nil
-        }
-        if let move = line.wholeMatch(of: #/(?:move|send|put|shift|bring|transfer|take) it (?:over )?(?:to|onto|on) (?:the |my )?(other|second|external|built[ -]in|macbook|laptop|left|right)(?: hand)? (?:screen|display|monitor)(?:,? (?:and then|and|then) (.+))?/#) {
-            let display = Display(rawValue: String(move.1)) ?? (move.1 == "second" ? .other : .laptop)
-            let size: Size
-            if let tail = move.2 {
-                guard let requested = resize(String(tail)) else { return nil }
-                size = requested
-            } else { size = .keep }
-            return .place(Self(display: display, size: size, browser: browser))
         }
         guard let size = resize(line) else { return nil }
         if browser == nil, case .layout(let layout) = size { return .arrange(layout) }

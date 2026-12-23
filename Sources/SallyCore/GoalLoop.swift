@@ -147,7 +147,7 @@ public struct GoalResult: Equatable, Sendable {
                 try Task.checkCancellation()
                 switch effect {
                 case .observed(let next, let evidence):
-                    if request.namedGesture == step {
+                    if request.namedGesture == step || (step.tool == .arrange && step.value == "transfer") {
                         return GoalResult(message: move.summary, needsInput: false, actions: history.count + 1)
                     }
                     dispatched.append((scene.app, scene.site, move.action))

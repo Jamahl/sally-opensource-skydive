@@ -110,3 +110,43 @@ extension DisplayTests {
         #expect(throws: SallyError.self) { try request.nativeAction(.arrange, value: "maximize") }
     }
 }
+
+extension DisplayTests {
+    @Test func conversationalTransfers() throws {
+        for phrase in ["make this browser screen go to the other display",
+                       "can you make this browser go over to my other screen?",
+                       "get that web browser onto the second monitor",
+                       "I'd like this browser window moved to the other monitor",
+                       "I want this browser screen on my other display",
+                       "send this browser across to another screen",
+                       "move the browser to my other screen"] {
+            let expected: [Action] = [.desktop(.place(.init(display: .other, size: .keep, browser: "browser")))]
+            #expect(Commands.parseSpeech(phrase) == expected)
+            #expect(Commands.parse(phrase) == expected)
+        }
+        #expect(Commands.parseSpeech("would you mind moving my window to my external monitor") ==
+            [.desktop(.place(.init(display: .external, size: .keep)))])
+        #expect(Commands.parseSpeech("make my Chrome browser screen go to the external monitor and maximize it") ==
+            [.desktop(.place(.init(display: .external, size: .layout(.maximize), browser: "chrome")))])
+        #expect(Commands.parseSpeech("make that browser screen full screen") == [.desktop(.fullScreen(true, browser: "browser"))])
+        #expect(Commands.parseSpeech("type make this browser screen go to the other display") ==
+            [.type("make this browser screen go to the other display")])
+        #expect(Commands.parseSpeech("go to the other screen") == [.focusWindow("other display")])
+    }
+
+    @Test func plannerCanOnlyTransferTheRequestedWindow() throws {
+        let input = "could you move that big Chrome browser window over to the other display"
+        let scene = GoalScene(app: "Google Chrome", title: "", controls: [])
+        let request = GoalRequest(goal: input, screen: scene)
+        #expect(request.suggestedTools(image: false) == [.arrange, .ask])
+        let prompt = try PlannerPrompt(request, image: false)
+        #expect(prompt.format.contains(#""enum":["transfer","Which window should I move?"]"#))
+        #expect(try request.move(for: .init(.arrange, value: "transfer")).action ==
+            .desktop(.place(.init(display: .other, size: .keep, browser: "chrome"))))
+        #expect(throws: SallyError.self) { try request.nativeAction(.arrange, value: "right") }
+        for phrase in ["don't move this browser to the other screen", "type move Chrome to the other display",
+                       "move this window to the other screen and delete it", "move this tab to the other monitor"] {
+            #expect(WindowPlacement.transfer(phrase, planned: true) == nil)
+        }
+    }
+}
