@@ -87,11 +87,25 @@ public enum DesktopTask: Equatable, Sendable {
         }
     }
 
+    // Interpret the destination and object separately. Speech engines split
+    // "play list" and sometimes insert punctuation just before the app name.
+    private static func playlistName(_ text: String) -> String? {
+        guard text.utf8.count <= 256, text.contains(#/(?i)\bplay[ -]?lists?\b/#),
+              let request = text.wholeMatch(of: #/(?i)(?:open(?: up)?|show(?: me)?|go to|bring up|pull up) +(?:(?:the|my) +)?(.+)/#) else { return nil }
+        let body = request.1.replacing(#/(?i)(?:,? +for me)?(?:,? +please)?[,.!?]*$/#, with: "")
+        let object: String
+        if let suffix = body.wholeMatch(of: #/(?i)(.+?)[,.]? +(?:(?:on|in|from) +)?(?:the +)?spot[ -]?if[ -]?[iy](?: app)?/#) {
+            object = String(suffix.1)
+        } else if let prefix = body.wholeMatch(of: #/(?i)spot[ -]?if[ -]?[iy](?:'s|’s)? +(.+)/#) {
+            object = String(prefix.1)
+        } else { return nil }
+        guard let title = object.wholeMatch(of: #/(?i)(?:(.+?) +play[ -]?lists?|play[ -]?list +(?:(?:called|named) +)?(.+))/#),
+              let name = title.1 ?? title.2, name.count <= 120 else { return nil }
+        return String(name)
+    }
+
     static func parse(_ text: String) -> Self? {
-        if let request = text.wholeMatch(of: #/(?i)(?:open(?: up)?|show(?: me)?|go to|bring up) (?:the |my )?(?:(.+?) playlist|playlist (?:called |named )?(.+?)) (?:on|in) spot[ -]?if[ -]?[iy](?: please)?/#),
-           let name = request.1 ?? request.2, name.count <= 120 {
-            return .spotifyPlaylist(String(name))
-        }
+        if let name = playlistName(text) { return .spotifyPlaylist(name) }
         if let match = text.wholeMatch(of: #/(?i)(play|pause|resume|unpause)(?: (?:the |my |some )?(?:music|audio|playback|song|track))? (?:on |in |from )?(?:the |my )?(spot[ -]?if[ -]?[iy]|apple[ -]?music)(?: playback| music| app)?(?: for me)?(?: please)?/#) {
             let player: MusicPlayer = match.2.lowercased().hasPrefix("spot") ? .spotify : .music
             return .player(player, playing: match.1.lowercased() != "pause")

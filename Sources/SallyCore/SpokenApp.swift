@@ -107,7 +107,7 @@ public enum SpokenApp {
 
     // Limit near matches to one internal edit. Short names need a vowel-only
     // difference. Never match prefixes, arbitrary substrings or digits.
-    private static func near(_ a: String, _ b: String) -> Bool {
+    static func near(_ a: String, _ b: String) -> Bool {
         guard a.first == b.first, a.last == b.last, min(a.count, b.count) >= 5,
               abs(a.count - b.count) <= 1, a.allSatisfy(\.isLetter), b.allSatisfy(\.isLetter) else { return false }
         var x = a[...], y = b[...]

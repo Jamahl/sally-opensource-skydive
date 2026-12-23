@@ -511,7 +511,9 @@ private extension Action {
                     } else {
                         do {
                             try await execute(direct, from: active, chosenTab: chosenTab)
-                        } catch is AppNotFound where workflow == nil && direct.count == 1 && model.ready {
+                        } catch let missing as AppNotFound where workflow == nil && direct.count == 1 && model.ready {
+                            // A known application target failing to launch is not an unknown intent.
+                            guard case .launch = direct[0] else { throw missing }
                             try await check(active)
                             reasoning = true
                             phase = .busy("Interpreting", input)

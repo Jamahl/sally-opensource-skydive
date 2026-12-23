@@ -14,6 +14,18 @@ struct PlaylistTests {
         #expect(Commands.parseSpeech("play Spotify") == [.desktop(.player(.spotify, playing: true))])
     }
 
+    @Test func spokenPlaylistRouting() throws {
+        for phrase in ["open the podcats playlist on spotify", "Open the podcats play list on Spotify.",
+                       "Open the podcats playlist, on Spotify.", "Open the podcats playlist on Spotify, please.",
+                       "Open the podcats playlist Spotify", "Open the podcats playlist on Spotify for me",
+                       "Open the podcats playlist on Spotify app", "open my Spotify playlist called podcats"] {
+            let actions = try SpokenApp.bind(Commands.parseSpeech(phrase), input: phrase, spoken: true, names: { ["Spotify"] })
+            #expect(actions == [.desktop(.spotifyPlaylist("podcats"))], Comment(rawValue: phrase))
+        }
+        #expect(Commands.parseSpeech("type open the podcats playlist on spotify") == [.type("open the podcats playlist on spotify")])
+        #expect(Commands.parseSpeech("don't open the podcats playlist on spotify") != [.desktop(.spotifyPlaylist("podcats"))])
+    }
+
     @Test func libraryNavigation() throws {
         let action = Action.desktop(.spotifyPlaylist("podcast"))
         for phrase in ["open podcast playlist on spotify", "open my podcast playlist in Spotify", "show me the playlist called podcast on Spotify"] {
@@ -32,6 +44,13 @@ struct PlaylistTests {
         #expect(try PlaylistRow.library("podcast", in: list, window: box).point == CGPoint(x: 118, y: 549))
         #expect(throws: SallyError.self) { try PlaylistRow.library("podcast", in: base, window: box) }
         let duplicate = list + [line("Podcasts", 83, 605), line("Playlist • Someone", 83, 629)]
+        for name in ["podcats", "pod casts", "podacsts"] {
+            #expect(try PlaylistRow.library(name, in: list, window: box).title == "Podcasts")
+        }
+        #expect(throws: SallyError.self) { try PlaylistRow.library("podcats", in: duplicate, window: box) }
+        #expect(throws: SallyError.self) { try PlaylistRow.library("podcats", in: base, window: box) }
+        let literal = list + [line("Podcats", 83, 605), line("Playlist • Someone", 83, 629)]
+        #expect(try PlaylistRow.library("podcats", in: literal, window: box).title == "Podcats")
         #expect(throws: SallyError.self) { try PlaylistRow.library("podcast", in: duplicate, window: box) }
         let exact = list + [line("Podcast", 83, 605), line("Playlist • Someone", 83, 629)]
         #expect(try PlaylistRow.library("podcast", in: exact, window: box).point.y == 613)

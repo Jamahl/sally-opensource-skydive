@@ -1,7 +1,6 @@
 import Foundation
 
-/// Read a Spotify table, never the sidebar or the now-playing panel. Row numbers
-/// can disappear on hover, so use neighbouring numbered rows as anchors.
+/// Resolve library titles and numbered tracks in their own Spotify regions.
 public struct PlaylistRow: Equatable, Sendable {
     public let title: String
     public let point: CGPoint
@@ -17,21 +16,32 @@ public struct PlaylistRow: Equatable, Sendable {
             throw SallyError("Expand Your Library in Spotify so I can see the playlist names.")
         }
         let wanted = key(name)
-        let rows = lines.filter { title in
+        // Rank only verified playlist rows. A near match must never outrank
+        // a literal title or break a tie between two plausible candidates.
+        func rank(_ label: String) -> Int? {
+            if label == wanted { return 0 }
+            let a = wanted.replacing(" ", with: "")
+            let b = label.replacing(" ", with: "")
+            if a == b { return 1 }
+            if a == b + "s" || b == a + "s" { return 2 }
+            return SpokenApp.near(a, b) ? 3 : nil
+        }
+        var best = Int.max
+        var matches = [Line]()
+        for title in lines {
             let h = title.frame.height
             let x = title.frame.minX - header.frame.minX
             guard h > 0, x > h, x < 7*h, title.frame.minY > header.frame.maxY,
-                  window.contains(title.frame), !wanted.isEmpty else { return false }
-            let label = key(title.text)
-            guard label == wanted || label == wanted + "s" || wanted == label + "s" else { return false }
-            return lines.contains { sub in
+                  window.contains(title.frame), !wanted.isEmpty, let score = rank(key(title.text)),
+                  score <= best else { continue }
+            guard lines.contains(where: { sub in
                 let dy = sub.frame.midY - title.frame.midY
                 return dy > 0.7*h && dy < 2.1*h && abs(sub.frame.minX - title.frame.minX) < h &&
                     key(sub.text).split(separator: " ").first == "playlist"
-            }
+            }) else { continue }
+            if score < best { matches.removeAll(); best = score }
+            matches.append(title)
         }
-        let exact = rows.filter { key($0.text) == wanted }
-        let matches = exact.isEmpty ? rows : exact
         guard let row = matches.first else { throw SallyError("Scroll to “" + name + "” in Spotify’s Your Library and try again.") }
         guard matches.count == 1 else { throw SallyError("Multiple Spotify playlists match “" + name + "”.") }
         return Self(title: row.text, point: CGPoint(x: row.frame.midX, y: row.frame.midY))
