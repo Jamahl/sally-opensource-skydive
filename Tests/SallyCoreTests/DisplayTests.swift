@@ -3,12 +3,13 @@ import Testing
 @testable import SallyCore
 
 struct DisplayTests {
-    @Test func spokenApps() {
+    @Test func spokenApps() throws {
         for phrase in ["play Spotify", "play spot if I", "play some music on Spotify", "resume my Spotify please"] {
             #expect(Commands.parseSpeech(phrase) == [.desktop(.player(.spotify, playing: true))])
         }
         for phrase in ["open up Spotify", "open the Spotify app", "open Spotify for me", "open spot ify", "can you open Spotify please"] {
-            #expect(Commands.parseSpeech(phrase) == [.launch("Spotify")])
+            let bound = try SpokenApp.bind(Commands.parseSpeech(phrase), input: phrase, spoken: true, names: { ["Spotify"] })
+            #expect(bound == [.launch("Spotify")])
         }
         #expect(Commands.parseSpeech("type play spot if I") == [.type("play spot if I")])
         #expect(Commands.parseSpeech("play my song by Spotify") != [.desktop(.player(.spotify, playing: true))])

@@ -274,13 +274,21 @@ struct AppNotFound: LocalizedError {
         throw SallyError("Couldn’t verify that Finder opened " + (title ?? "a window") + ".")
     }
 
+    static func appNames() -> [String] {
+        let running = NSWorkspace.shared.runningApplications.compactMap {
+            $0.activationPolicy == .regular ? $0.localizedName : nil
+        }
+        return running + SpokenApp.installed.map { $0.deletingPathExtension().lastPathComponent } + ["Finder"]
+    }
+
     static func open(_ name: String, from source: Target? = nil) async throws -> Target {
         if name.lowercased() == "finder" { return try await openFinder() }
-        let aliases = ["chrome": "Google Chrome", "edge": "Microsoft Edge", "safari browser": "Safari",
-                       "word": "Microsoft Word", "excel": "Microsoft Excel", "powerpoint": "Microsoft PowerPoint",
-                       "settings": "System Settings", "vs code": "Visual Studio Code"]
-        let wanted = aliases[name.lowercased()] ?? name
         let workspace = NSWorkspace.shared
+        let entries = SpokenApp.installed
+        let running = workspace.runningApplications.filter { $0.activationPolicy == .regular && !$0.isTerminated }
+        let exact = running.contains { $0.localizedName?.caseInsensitiveCompare(name) == .orderedSame }
+            || entries.contains { $0.lastPathComponent.caseInsensitiveCompare(name + ".app") == .orderedSame }
+        let wanted = exact ? name : SpokenApp.alias(name) ?? name
         if wanted.lowercased() == "apps" {
             try Task.checkCancellation()
             _ = try await workspace.openApplication(at: URL(fileURLWithPath: "/System/Applications/Apps.app"),
@@ -295,13 +303,33 @@ struct AppNotFound: LocalizedError {
             }
             throw SallyError("Apps opened, but its search box isn’t ready. Click the search box and try again.")
         }
-        if let running = workspace.runningApplications.first(where: {
-            $0.activationPolicy == .regular && $0.localizedName?.caseInsensitiveCompare(wanted) == .orderedSame
-        }) {
-            running.activate()
-            return try await waitForFocus(running)
+        let active = running.filter { $0.localizedName?.caseInsensitiveCompare(wanted) == .orderedSame }
+        guard active.count <= 1 else { throw SallyError("Several running apps match “\(wanted)”.") }
+        if let app = active.first {
+            try Task.checkCancellation()
+            if app.isHidden { app.unhide() }
+            if !app.isActive { app.activate() }
+            let target = try await waitForFocus(app)
+            if AXIsProcessTrusted() {
+                let root = AXUIElementCreateApplication(app.processIdentifier)
+                AXUIElementSetMessagingTimeout(root, 0.12)
+                if let windows = root.read("AXWindows") as? [AXUIElement], windows.count == 1,
+                   let window = windows.first, window.read("AXMinimized") as? Bool == true {
+                    try Task.checkCancellation()
+                    guard app.isActive else { throw SallyError("Focus changed before restoring " + wanted + ".") }
+                    // The Dock animation can outlast the AX write. Never send it twice.
+                    AXUIElementSetAttributeValue(window, "AXMinimized" as CFString, kCFBooleanFalse)
+                    for _ in 0..<25 {
+                        try Task.checkCancellation()
+                        guard app.isActive else { throw SallyError("Focus changed while restoring " + wanted + ".") }
+                        if window.read("AXMinimized") as? Bool == false { return target }
+                        try await Task.sleep(for: .milliseconds(40))
+                    }
+                    throw SallyError("Opened " + wanted + " but couldn’t restore its window.")
+                }
+            }
+            return target
         }
-        let entries = SpokenApp.installed
         let matches = entries.filter { $0.lastPathComponent.caseInsensitiveCompare(wanted + ".app") == .orderedSame }
         guard matches.count == 1, let url = matches.first else {
             if matches.isEmpty { throw AppNotFound(name: wanted) }

@@ -405,7 +405,7 @@ extension Commands {
             guard !lower.hasPrefix("visit "), !lower.hasPrefix("go to "),
                   target.wholeMatch(of: Phrase.appName) != nil,
                   !target.lowercased().contains(" and ") else { return nil }
-            return .launch(SpokenApp.launchName(target))
+            return .launch(target)
         }
         if let match = line.wholeMatch(of: Phrase.focus) {
             return .focus(String(match.1))

@@ -13,7 +13,7 @@ private extension Action {
     var isAppScoped: Bool {
         switch self {
         case .folder, .desktop(.player), .desktop(.browserWindow): true
-        case .launch(let name): name.lowercased() == "finder"
+        case .launch: true
         default: false
         }
     }
@@ -161,9 +161,9 @@ private extension Action {
                 // Seed recognition once per listening session. Never include
                 // workflow steps, page contents, field values or clipboard text.
                 let triggers = VoiceWorkflow.load().map(\.phrase)
-                let apps = NSWorkspace.shared.runningApplications.compactMap {
-                    $0.activationPolicy == .regular ? $0.localizedName : nil
-                }
+                _ = await Task.detached(priority: .userInitiated) { SpokenApp.installed }.value
+                try Task.checkCancellation()
+                let apps = Launcher.appNames()
                 try await speech.start(vocabulary: triggers + apps)
                 try Task.checkCancellation()
                 work = nil
@@ -354,7 +354,15 @@ private extension Action {
             if model.ready, let parsed, parsed.count == 1, case .selectText(let text) = parsed.first,
                text.contains(#/(?i)\bparagraph\b/#), TextSpan(text) == nil, !text.contains(#/["“”]/#) {
                 direct = nil
-            } else { direct = parsed }
+            } else {
+                do {
+                    direct = try SpokenApp.bind(parsed, input: input, spoken: listening, names: Launcher.appNames)
+                } catch {
+                    prepareForInput()
+                    show("Apps", error.localizedDescription, error: true)
+                    return
+                }
+            }
         }
         if workflow == nil, direct?.count == 1, let action = direct?.first,
            PromptCancel.handles(action) {
