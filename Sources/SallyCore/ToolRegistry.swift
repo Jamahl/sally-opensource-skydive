@@ -100,7 +100,7 @@ extension GoalRequest {
             if pageLookup && ![.findInPage, .ask, .done, .inspect].contains(tool) { return false }
             switch tool {
             case .menu: return !transfer && screen.menus?.isEmpty == false
-            case .arrange: return !transfer && goal.contains(#/(?i)\b(window|tile|snap|maximi[sz]e)\b/#)
+            case .arrange: return !transfer && !goal.contains(#/(?i)\bfull[ -]?screen\b/#) && goal.contains(#/(?i)\b(window|tile|snap|maximi[sz]e)\b/#)
             case .file: return FileRequest(goal) != nil
             case .hover: return !screen.controls.isEmpty && goal.contains(#/(?i)\b(hover|point at|point to|mouse over|move the cursor)\b/#)
             case .drag: return screen.controls.count > 1 && goal.contains(#/(?i)\b(drag|drop)\b/#)

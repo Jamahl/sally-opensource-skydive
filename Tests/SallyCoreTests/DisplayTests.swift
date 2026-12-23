@@ -31,7 +31,7 @@ struct DisplayTests {
         #expect(Commands.parseSpeech("make this window bigger") == [.desktop(.place(.init(size: .scale(120))))])
         #expect(Commands.parseSpeech("resize it to 1200 by 800") == [.desktop(.place(.init(size: .points(1200,800))))])
         #expect(Commands.parseSpeech("type move this window to the other screen") == [.type("move this window to the other screen")])
-        #expect(WindowPlacement.parse("resize it to 200%") == nil)
+        #expect(WindowPlacement.command("resize it to 200%") == nil)
     }
 
     @Test func browserTransfers() throws {
@@ -86,5 +86,27 @@ extension DisplayTests {
         #expect(DisplayReference("other display")?.subject == "")
         #expect(DisplayReference("Spotify on other display")?.subject == "Spotify")
         #expect(DisplayReference("what's open on the other screen?")?.subject == "what's open")
+    }
+}
+
+extension DisplayTests {
+    @Test func fullScreenRequests() throws {
+        for phrase in ["make that chrome browser full screen", "put this Google Chrome window into full-screen mode", "can you make Chrome fullscreen please", "enter full screen in Chrome"] {
+            let actions = Commands.parseSpeech(phrase)
+            #expect(actions == [.desktop(.fullScreen(true, browser: "chrome"))])
+            #expect(!ActionPolicy.needsReview(actions ?? [], planned: false))
+        }
+        #expect(Commands.parseSpeech("fullscreen Chrome") == [.desktop(.fullScreen(true, browser: "chrome"))])
+        #expect(Commands.parseSpeech("resize this window to 75% of this screen") == [.desktop(.place(.init(size: .percent(75))))])
+        #expect(Commands.parseSpeech("go full screen") == [.desktop(.fullScreen(true, browser: nil))])
+        #expect(Commands.parseSpeech("exit full screen") == [.desktop(.fullScreen(false, browser: nil))])
+        #expect(Commands.parseSpeech("take that Safari window out of fullscreen") == [.desktop(.fullScreen(false, browser: "safari"))])
+        #expect(Commands.parseSpeech("toggle full screen") == [.shortcut("command control f")])
+        #expect(Commands.parseSpeech("maximize that Chrome browser") == [.desktop(.place(.init(size: .layout(.maximize), browser: "chrome")))])
+        #expect(Commands.parseSpeech("resize that Chrome window to 75 percent") == [.desktop(.place(.init(size: .percent(75), browser: "chrome")))])
+        #expect(Commands.parseSpeech("type make that Chrome browser full screen") == [.type("make that Chrome browser full screen")])
+        #expect(WindowPlacement.command("make that video full screen") == nil)
+        let request = GoalRequest(goal: "make the window full screen", screen: GoalScene(app: "Chrome", title: "", controls: []))
+        #expect(throws: SallyError.self) { try request.nativeAction(.arrange, value: "maximize") }
     }
 }

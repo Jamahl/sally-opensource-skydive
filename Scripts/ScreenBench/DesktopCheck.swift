@@ -53,6 +53,26 @@ import SallyCore
         _ = try fixture()
         try controls.enablePageAccess()
         let target = try await Target(app).locked()
+        if CommandLine.arguments.contains("--fullscreen") {
+            let original = try fixture().element
+            guard original.read("AXFullScreen") as? Bool == false else { throw SallyError("Expected a regular window.") }
+            for (phrase, expected) in [("exit full screen", false), ("make that chrome browser full screen", true),
+                                       ("make that Chrome browser full screen", true), ("exit full screen", false)] {
+                guard app.isActive else { throw SallyError("Fixture lost focus before " + phrase) }
+                guard case .desktop(let task) = Commands.parseSpeech(phrase)?.first, try fixture().element == original else {
+                    throw SallyError("Wrong command or window.")
+                }
+                let changes = original.read("AXFullScreen") as? Bool != expected
+                _ = try await target.desktop(task)
+                // Only state changes start a macOS Space transition.
+                if changes { try await Task.sleep(for: .milliseconds(800)) }
+                guard original.read("AXFullScreen") as? Bool == expected else {
+                    throw SallyError("Full-screen state did not stick.")
+                }
+                print("PASS", phrase, expected)
+            }
+            return
+        }
         if CommandLine.arguments.contains("--display") {
             let before = try fixture()
             guard target.focusedDisplay != nil else { throw SallyError("Missing focused display.") }

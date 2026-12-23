@@ -81,7 +81,7 @@ struct WindowFocus {
             return matches(Target(app))
         }
         guard let item = candidates.first else { throw SallyError("I don’t see that browser window.") }
-        guard candidates.count == 1 else { throw SallyError("Several browser windows are open. Focus the one to move.") }
+        guard candidates.count == 1 else { throw SallyError("Several browser windows are open. Focus the one you mean.") }
         return try await activate(item.app, from: source.pid)
     }
 

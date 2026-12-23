@@ -18,6 +18,12 @@ extension Target {
         case .gesture: throw SallyError("Pick a visible control before using the mouse.")
         case .arrange(let layout):
             return try await desktop(.place(WindowPlacement(size: .layout(layout))))
+        case .fullScreen(let enter, let browser):
+            let selected: Target
+            if let browser { selected = try await WindowFocus.browser(browser, from: self) }
+            else { selected = self }
+            try await selected.setFullScreen(enter)
+            return selected
         case .place(let placement):
             if let browser = placement.browser {
                 let selected = try await WindowFocus.browser(browser, from: self)
@@ -69,6 +75,27 @@ extension Target {
         }
         let other = task.destination.flatMap { UserFolder(rawValue: $0.lowercased()) }
         return try task.perform(in: root(task.folder), destinationRoot: try other.map(root))
+    }
+
+    private func setFullScreen(_ enter: Bool) async throws {
+        let controls = MacControls(pid: pid, expected: identity)
+        let window = try controls.windowIdentity().element
+        let key = "AXFullScreen"
+        guard let current = window.read(key) as? Bool else {
+            throw SallyError("This window doesn’t expose full-screen mode.")
+        }
+        guard current != enter else { return }
+        try Task.checkCancellation()
+        guard AXUIElementSetAttributeValue(window, key as CFString, enter ? kCFBooleanTrue : kCFBooleanFalse) == .success else {
+            throw SallyError("This window couldn’t change full-screen mode.")
+        }
+        // The original AX window remains readable even while macOS switches Spaces.
+        // Observe only that element. Subsequent actions independently recheck focus.
+        for _ in 0..<60 {
+            try await Task.sleep(for: .milliseconds(40))
+            if window.read(key) as? Bool == enter { return }
+        }
+        throw SallyError("I couldn’t verify the full-screen change.")
     }
 
     private func arrange(_ window: WindowIdentity, frame: CGRect, resize: Bool) async throws {
