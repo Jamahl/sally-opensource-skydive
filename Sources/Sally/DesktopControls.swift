@@ -19,6 +19,10 @@ extension Target {
         case .arrange(let layout):
             return try await desktop(.place(WindowPlacement(size: .layout(layout))))
         case .place(let placement):
+            if let browser = placement.browser {
+                let selected = try await WindowFocus.browser(browser, from: self)
+                return try await selected.desktop(.place(.init(display: placement.display, size: placement.size)))
+            }
             guard let main = NSScreen.screens.first, let current = try await locked().identity,
                   let frame = Node(current.element)?.frame,
                   let origin = NSScreen.screens.max(by: {

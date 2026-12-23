@@ -91,13 +91,16 @@ extension GoalRequest {
     }
 
     func availableTools(image: Bool) -> [GoalStep.Tool] {
+        // A display transfer cannot be satisfied by tiling on the current screen.
+        let transfer = goal.contains(#/(?i)\b(move|send|transfer|shift|bring|put|take|switch)\b/#) &&
+            goal.contains(#/(?i)\b(other|second|another|external|built[ -]in|laptop|macbook|left|right)(?:[ -]hand)? (?:screen|monitor|display)\b/#)
         let browser = !screen.site.isEmpty || screen.app.contains(#/(?i)chrome|safari|firefox|edge|brave|arc|vivaldi|opera/#)
         return GoalStep.Tool.allCases.filter { tool in
             if readOnly && ![.ask, .done, .inspect].contains(tool) { return false }
             if pageLookup && ![.findInPage, .ask, .done, .inspect].contains(tool) { return false }
             switch tool {
-            case .menu: return screen.menus?.isEmpty == false
-            case .arrange: return goal.contains(#/(?i)\b(window|tile|snap|maximi[sz]e)\b/#)
+            case .menu: return !transfer && screen.menus?.isEmpty == false
+            case .arrange: return !transfer && goal.contains(#/(?i)\b(window|tile|snap|maximi[sz]e)\b/#)
             case .file: return FileRequest(goal) != nil
             case .hover: return !screen.controls.isEmpty && goal.contains(#/(?i)\b(hover|point at|point to|mouse over|move the cursor)\b/#)
             case .drag: return screen.controls.count > 1 && goal.contains(#/(?i)\b(drag|drop)\b/#)

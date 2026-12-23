@@ -9,10 +9,12 @@ public struct WindowPlacement: Equatable, Sendable {
     }
     public let display: Display
     public let size: Size
+    public let browser: String?
 
-    public init(display: Display = .current, size: Size) {
+    public init(display: Display = .current, size: Size, browser: String? = nil) {
         self.display = display
         self.size = size
+        self.browser = browser
     }
 
     public func frame(in area: CGRect, current: CGRect) -> CGRect {
@@ -39,11 +41,15 @@ public struct WindowPlacement: Equatable, Sendable {
 
     static func parse(_ text: String) -> Self? {
         let line = text.lowercased().replacing(#/ please$/#, with: "")
-        if let move = line.wholeMatch(of: #/(?:move|send|put|shift|bring|transfer) (?:this|it|(?:(?:the|this|my|current|active) )?(?:current |active )?window) (?:over )?(?:to|onto|on) (?:the |my )?(other|second|external|built[ -]in|macbook|laptop|left|right)(?: hand)? (?:screen|display|monitor)(?:,? (?:and then|and|then) (.+))?/#) {
-            let display = Display(rawValue: String(move.1)) ?? (move.1 == "second" ? .other : .laptop)
-            guard let tail = move.2 else { return Self(display: display, size: .keep) }
-            guard let size = resize(String(tail)) else { return nil }
-            return Self(display: display, size: size)
+        if let move = line.wholeMatch(of: #/(?:move|send|put|shift|bring|transfer|take) (?:this|that|it|(?:(?:the|this|that|my) )?(?:(?:current|active|focused) )?(?:window|((?:web )?browser|(?:google )?chrome|safari|(?:microsoft )?edge|brave|firefox|arc)(?: browser)?(?: window)?)) (?:over )?(?:to|onto|on) (?:the |my )?(other|second|external|built[ -]in|macbook|laptop|left|right)(?: hand)? (?:screen|display|monitor)(?:,? (?:and then|and|then) (.+))?/#) {
+            let display = Display(rawValue: String(move.2)) ?? (move.2 == "second" ? .other : .laptop)
+            let browser = move.1.map { String($0).replacing(#/^(?:web|google|microsoft) /#, with: "") }
+            let size: Size
+            if let tail = move.3 {
+                guard let requested = resize(String(tail)) else { return nil }
+                size = requested
+            } else { size = .keep }
+            return Self(display: display, size: size, browser: browser)
         }
         guard let size = resize(line) else { return nil }
         return Self(size: size)

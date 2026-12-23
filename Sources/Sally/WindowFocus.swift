@@ -71,6 +71,20 @@ struct WindowFocus {
         return matches[0]
     }
 
+    @MainActor static func browser(_ name: String, from source: Target) async throws -> Target {
+        func matches(_ target: Target) -> Bool {
+            target.isBrowser && (name == "browser" || words(target.name).split(separator: " ").contains(Substring(name)))
+        }
+        if matches(source) { return source }
+        let candidates = try visible().filter { item in
+            guard let app = NSRunningApplication(processIdentifier: item.pid) else { return false }
+            return matches(Target(app))
+        }
+        guard let item = candidates.first else { throw SallyError("I don’t see that browser window.") }
+        guard candidates.count == 1 else { throw SallyError("Several browser windows are open. Focus the one to move.") }
+        return try await activate(item.app, from: source.pid)
+    }
+
     @MainActor static func activate(_ phrase: String, from source: pid_t) async throws -> Target {
         let scope = DisplayReference(phrase)
         let phrase = scope?.subject ?? phrase

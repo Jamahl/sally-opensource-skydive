@@ -34,6 +34,26 @@ struct DisplayTests {
         #expect(WindowPlacement.parse("resize it to 200%") == nil)
     }
 
+    @Test func browserTransfers() throws {
+        for phrase in ["move that browser window to my other screen", "move that browser window to my other display",
+                       "move this web browser over to the other monitor", "send the browser to the second display"] {
+            let actions = Commands.parseSpeech(phrase)
+            #expect(actions == [.desktop(.place(.init(display: .other, size: .keep, browser: "browser")))])
+            #expect(!ActionPolicy.needsReview(actions ?? [], planned: false))
+        }
+        #expect(Commands.parseSpeech("move that Chrome browser window to my other screen and maximize it") ==
+            [.desktop(.place(.init(display: .other, size: .layout(.maximize), browser: "chrome")))])
+        #expect(Commands.parseSpeech("move that window to my other monitor") == [.desktop(.place(.init(display: .other, size: .keep)))])
+        #expect(Commands.parseSpeech("type move that browser window to my other screen") == [.type("move that browser window to my other screen")])
+        var screen = GoalScene(app: "Chrome", title: "", controls: [])
+        screen.menus = ["Window > Tile Left"]
+        let request = GoalRequest(goal: "could you move that big browser window to my other screen", screen: screen)
+        #expect(throws: SallyError.self) { try request.nativeAction(.arrange, value: "left") }
+        #expect(throws: SallyError.self) { try request.nativeAction(.menu, value: "Window > Tile Left") }
+        let snap = GoalRequest(goal: "tile the window on the left", screen: screen)
+        #expect(try snap.nativeAction(.arrange, value: "left") == .desktop(.arrange(.left)))
+    }
+
     @Test func placementFrames() {
         let area = CGRect(x: -1440, y: -90, width: 1440, height: 900)
         let source = CGRect(x: 300, y: 100, width: 1800, height: 600)

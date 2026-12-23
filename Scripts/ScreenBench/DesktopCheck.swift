@@ -83,12 +83,19 @@ import SallyCore
                 print("PASS inventory, other-display question and exact same-app window focus")
                 return
             }
-            for phrase in ["move this window to the other screen", "resize this window to 1000 by 700",
+            for phrase in ["move that browser window to my other screen", "move that browser window to my other display", "move this window to the other screen", "resize this window to 1000 by 700",
                            "move this window to the other display and maximize it", "resize it to 75 percent"] {
                 guard case .desktop(let task) = Commands.parseSpeech(phrase)?.first else { throw SallyError("Missing command") }
                 let active = try await Target(app).locked()
                 guard active.identity?.element == after.element else { throw SallyError("Fixture lost focus") }
+                let previous = Node(after.element)?.frame
+                let originalScreen = active.focusedDisplay
                 _ = try await active.desktop(task)
+                if case .place(let placement) = task, placement.size == .keep {
+                    guard active.focusedDisplay != originalScreen, Node(after.element)?.frame?.size == previous?.size else {
+                        throw SallyError("Move did not change displays or unexpectedly resized the browser.")
+                    }
+                }
                 guard Node(before.element)?.frame == rect, let actual = Node(after.element)?.frame else {
                     throw SallyError("Original window changed")
                 }
