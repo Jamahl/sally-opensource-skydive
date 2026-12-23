@@ -4,6 +4,8 @@ Sally aims to let people operate a Mac by speaking naturally, at the pace they w
 
 **Our next priority is getting the right target on the first attempt.** Sally 0.30.0 can already perform many individual actions. Reliability still depends on which app is active, how it exposes controls, what changed during speech and how precisely the user describes the target.
 
+**Copy My Workflow** turns a reviewed demonstration into up to 12 direct actions under one phrase. Measure successful replay after window and page changes, how many steps need manual repair and time from phrase to completion. Keep unsupported actions visible during review. Optional recordings and local tool preferences remain separate from saved workflows.
+
 ## What success looks like
 
 Imagine saying “open the first article in Newest”, then “highlight the second sentence of the third paragraph and copy it”. Sally should distinguish the section from the main feed, open the headline, wait for the article, skip captions and bylines, select the requested sentence and verify the copy. If a banner appears, “get rid of that” should dismiss the banner without accepting an offer or clicking through to the page behind it.
@@ -32,7 +34,7 @@ For reproduction, see the [scenario audit](../Scripts/ScenarioAudit.swift), [int
 | 2. Understand what belongs together | Combine Accessibility, visible text, pointer position, focus and window order. Associate a byline with its headline, a label with its field and a Cancel button with its dialog. Discard stale targets after navigation, scrolling or a new overlay. | Sally selects the right object on unfamiliar layouts and stops when the target is covered or gone. |
 | 3. Prepare while listening | Rank likely controls during speech. Keep direct commands fast. Cancel obsolete predictions when the user corrects themselves or starts another command. Recheck the final choice against the live screen. | “Click the first… actually the second link” performs exactly one click. Fewer requests wait for inference after speech ends. |
 | 4. Verify and recover | Define success for each action, such as the expected URL, selected text or active folder. Retry observation when an app is slow. Replan only when the previous effect is understood. | Sally detects a failed action without duplicating a paste, submission or file move. |
-| 5. Expand across apps | Test app-specific Back and Pause controls, nested menus, drag destinations, multi-display dialogs and follow-ups such as “the one underneath”. Use reviewed Learn Mode examples to identify recurring failures. | Improvements generalize to held-out apps and layouts. Track how often the user has to repeat or correct a command. |
+| 5. Expand across apps | Test app-specific Back and Pause controls, nested menus, drag destinations, multi-display dialogs and follow-ups such as “the one underneath”. Use reviewed recordings from Copy My Workflow to identify recurring failures. | Improvements generalize to held-out apps and layouts. Track how often the user has to repeat or correct a command. |
 
 ## Where we would spend less time
 

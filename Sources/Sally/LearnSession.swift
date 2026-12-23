@@ -6,6 +6,8 @@ import SallyCore
 @MainActor final class LearnSession: ObservableObject {
     enum State { case setup, starting, recording, paused, review }
     @Published private(set) var state = State.setup
+    @Published var narrate = false
+    @Published var draft = VoiceWorkflow()
     @Published var snapshots = false
     @Published var audio = false
     @Published var rows = [Lesson]()
@@ -64,7 +66,9 @@ import SallyCore
         speech.onError = { [weak self] text in self?.pause(reason: text) }
         startTask = Task {
             do {
-                try await speech.start(vocabulary: VoiceWorkflow.load().map(\.phrase), observeAudio: audio ? clips.tap() : nil)
+                if narrate {
+                    try await speech.start(vocabulary: VoiceWorkflow.load().map(\.phrase), observeAudio: audio ? clips.tap() : nil)
+                }
                 guard token == id else { return }
                 monitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .keyDown, .scrollWheel]) {
                     [weak self] in self?.handleEvent($0)
@@ -132,7 +136,15 @@ import SallyCore
               app != .current else { return }
         switch event.type {
         case .keyDown:
-            guard let command = LearnCapture.shortcut(event) else { return }
+            guard !event.isARepeat else { return }
+            guard let command = LearnCapture.shortcut(event) else {
+                // Mark gaps without collecting characters. App switches are
+                // captured by the foreground observer instead of replaying Tab.
+                if event.keyCode == kVK_Tab && event.modifierFlags.contains(.command) { return }
+                let kind = event.modifierFlags.intersection([.command, .control]).isEmpty ? "Typing omitted" : "Unsupported shortcut"
+                if events.last?.kind != kind || lastPID != app.processIdentifier { add(kind, app: app) }
+                return
+            }
             add("Shortcut", app: app, label: command, command: command)
         case .scrollWheel:
             guard seconds - lastScroll > 0.55, abs(event.scrollingDeltaY) > 0 else { return }
@@ -140,8 +152,12 @@ import SallyCore
             let command = event.scrollingDeltaY < 0 ? "Scroll down" : "Scroll up"
             add("Scroll", app: app, label: command, command: command)
         default:
-            guard let point = event.cgEvent?.location, let target = LearnCapture.target(at: point) else { return }
+            guard let point = event.cgEvent?.location, let target = LearnCapture.target(at: point, appPID: app.processIdentifier) else { return }
             let kind = event.type == .rightMouseDown ? "Right click" : event.clickCount > 1 ? "Double click" : "Click"
+            if kind == "Double click", events.last?.kind == "Click", events.last?.point == point {
+                events.removeLast()
+                count -= 1
+            }
             add(kind, app: app, label: target.label, point: point, command: kind == "Click" ? target.command : nil)
         }
     }
@@ -221,8 +237,9 @@ import SallyCore
     func stop() {
         guard active else { return }
         pause()
+        draft = VoiceWorkflow.recording(rows)
         state = .review
-        message = failedImages > 0 ? "Some snapshots were unavailable. Check each example." : "Review the suggested matches before saving."
+        message = failedImages > 0 ? "Some snapshots were unavailable." : ""
         changed()
     }
 
@@ -230,6 +247,7 @@ import SallyCore
 
     func discard() {
         endCapture()
+        draft = VoiceWorkflow()
         rows.removeAll()
         assets.removeAll()
         screens.removeAll()
@@ -246,13 +264,22 @@ import SallyCore
         changed()
     }
 
-    func save() {
+    func saveWorkflow() {
+        do {
+            let phrase = draft.phrase.trimmingCharacters(in: .whitespacesAndNewlines)
+            draft.phrase = phrase
+            try VoiceWorkflow.save(VoiceWorkflow.load() + [draft])
+            discard()
+            message = "Saved “" + phrase + "”. Say it while listening or type it in Sally."
+        } catch { message = error.localizedDescription }
+    }
+
+    func saveExamples() {
         do {
             let folder = try Lesson.save(rows, assets: assets, in: Self.directory)
             ToolMemory.learn(rows)
             let total = rows.count
-            discard()
-            message = "Saved \(total) examples in Sally → Lessons."
+            message = "Saved \(total) examples. Your workflow is still available for review."
             NSWorkspace.shared.activateFileViewerSelecting([folder])
         } catch { message = error.localizedDescription }
     }

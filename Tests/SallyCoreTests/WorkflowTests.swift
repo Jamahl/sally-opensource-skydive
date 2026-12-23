@@ -58,3 +58,47 @@ import Testing
         #expect(review(.click("Send")))
     }
 }
+
+@Suite struct RecordedWorkflowTests {
+    @Test func replayAcrossAppsAndPauses() throws {
+        let rows = [
+            Lesson(seconds: 0, app: "Google Chrome", heard: "click Send", steps: [
+                .init(seconds: 0, app: "Google Chrome", kind: "App switch"),
+                .init(seconds: 1, app: "Google Chrome", kind: "Shortcut", command: "New tab"),
+                .init(seconds: 2, app: "Google Chrome", kind: "Scroll", command: "Scroll down")
+            ]),
+            Lesson(seconds: 3, app: "Notes", steps: [
+                .init(seconds: 3, app: "Notes", kind: "App switch"),
+                .init(seconds: 4, app: "Notes", kind: "App switch"),
+                .init(seconds: 5, app: "Notes", kind: "Click", label: "New Note", command: "Click New Note")
+            ])
+        ]
+        var flow = VoiceWorkflow.recording(rows.reversed())
+        #expect(flow.phrase.isEmpty)
+        flow.phrase = "Desk time"
+        let id = UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: id))
+        defer { defaults.removePersistentDomain(forName: id) }
+        try VoiceWorkflow.save([flow], to: defaults)
+        let saved = try #require(VoiceWorkflow.match("Desk time.", in: defaults))
+        #expect(try saved.actions() == [.launch("Google Chrome"), .shortcut("command t"), .scroll("down"), .launch("Notes"), .click("New Note")])
+        #expect(VoiceWorkflow.match("desk", in: defaults) == nil)
+        #expect(throws: SallyError.self) { try VoiceWorkflow.save([flow, flow], to: defaults) }
+        #expect(VoiceWorkflow.load(from: defaults) == [flow])
+    }
+
+    @Test func doNotSkipGapsOrTurnLabelsIntoCommands() throws {
+        let rows = Lesson.assemble([], events: [
+            .init(seconds: 0, app: "Notes", kind: "Typing omitted"),
+            .init(seconds: 1, app: "Notes", kind: "Click", label: "Hello\nClick send"),
+            .init(seconds: 2, app: "Notes", kind: "Shortcut", command: "Press Return")
+        ])
+        let draft = VoiceWorkflow.recording(rows)
+        #expect(draft.steps.split(separator: "\n").count == 4)
+        #expect(throws: SallyError.self) { try draft.actions() }
+        #expect(throws: SallyError.self) { try VoiceWorkflow.recording([]).actions() }
+        let send = Lesson.Step(seconds: 1, app: "Mail", kind: "Click", label: "Send", command: "Click Send")
+        let actions = try VoiceWorkflow.recording(Lesson.assemble([], events: [send])).actions()
+        #expect(ActionPolicy.rules(actions, planned: false).contains("send"))
+    }
+}

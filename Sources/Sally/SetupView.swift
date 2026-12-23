@@ -80,9 +80,9 @@ struct SetupView: View {
             HStack {
                 Image(systemName: "macwindow").foregroundStyle(violet)
                 Button("Practice form", action: practice).buttonStyle(.plain).foregroundStyle(violet)
-                Button("Learn Mode", systemImage: "graduationcap", action: learn).buttonStyle(.plain).foregroundStyle(violet)
+                Button("Copy My Workflow", systemImage: "record.circle", action: learn).buttonStyle(.plain).foregroundStyle(violet)
                 Spacer()
-                Toggle("Live window while listening", isOn: $liveWindow)
+                Toggle("Live window", isOn: $liveWindow)
                     .toggleStyle(.switch).controlSize(.small).disabled(!screen)
                     .help("Keep the active window and its text, plus visible app names and window positions, in memory while listening.")
             }.font(.system(size: 13, weight: .medium)).padding(.vertical, 20)
@@ -505,7 +505,7 @@ private struct WorkflowEditor: View {
     }
 
     private func persist(remove: Bool) {
-        var next = flows.filter { $0.id != draft.id }
+        var next = VoiceWorkflow.load().filter { $0.id != draft.id }
         if !remove { next.append(draft) }
         do {
             try VoiceWorkflow.save(next)

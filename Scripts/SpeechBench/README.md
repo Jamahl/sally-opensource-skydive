@@ -41,7 +41,7 @@ The simulated cutoff feeds 20 ms blocks to Sally’s silence detector without pa
 
 ## Personal comparison
 
-Sally Voice Lab 2 compares Apple, NVIDIA, Liquid and Google Gemma on one utterance. Pause Sally and Learn Mode first. Choose a phrase set, press Record phrase, wait for Speak now, then press Stop and compare. The lab waits for 100 ms of input before prompting. The editable reference is never passed to the recognizers. Copy results retains repeated takes in order. Copy before closing the window.
+Sally Voice Lab 2 compares Apple, NVIDIA, Liquid and Google Gemma on one utterance. Pause Sally and Copy My Workflow first. Choose a phrase set, press Record phrase, wait for Speak now, then press Stop and compare. The lab waits for 100 ms of input before prompting. The editable reference is never passed to the recognizers. Copy results retains repeated takes in order. Copy before closing the window.
 
 Each of five sets includes ten prompts. Words match compares words ignoring punctuation and case. It distinguishes numbers written as digits from words. The direct command preview is separate. A vertical bar in Apple’s text separates final segments. Correct text can still have no direct command.
 

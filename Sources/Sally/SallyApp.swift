@@ -92,14 +92,14 @@ final class SallyApp: NSObject, NSApplicationDelegate {
         }
         item("Open Sally", #selector(handleSetup), "macwindow", in: menu)
         if learn.active {
-            status.button?.image = NSImage(systemSymbolName: learn.state == .recording ? "record.circle" : "pause.circle", accessibilityDescription: "Sally Learn Mode")
-            status.button?.toolTip = "Sally Learn Mode"
+            status.button?.image = NSImage(systemSymbolName: learn.state == .recording ? "record.circle" : "pause.circle", accessibilityDescription: "Sally · Copy My Workflow")
+            status.button?.toolTip = "Sally · Copy My Workflow"
             item(learn.state == .paused ? "Resume recording" : "Pause recording", #selector(handlePause), "pause.circle", in: menu)
             item("Stop and review", #selector(handleStop), "stop.circle", in: menu)
             status.menu = menu
             return
         }
-        item(learn.state == .review ? "Review Learn Mode…" : "Learn Mode…", #selector(handleLearn), "graduationcap", in: menu)
+        item(learn.state == .review ? "Review Workflow…" : "Copy My Workflow…", #selector(handleLearn), "record.circle", in: menu)
         item(active ? "Stop listening" : "Start listening", #selector(handleVoice), active ? "mic.slash" : "mic", in: menu)
         item("Type a command", #selector(handleType), "keyboard", in: menu)
         item("Stop all actions", #selector(handleStop), "stop.circle", in: menu)
@@ -203,9 +203,9 @@ final class SallyApp: NSObject, NSApplicationDelegate {
         window?.orderOut(nil)
         if lessonWindow == nil {
             let panel = NSWindow(contentRect: .zero, styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
-            panel.title = "Sally · Learn Mode"
+            panel.title = "Sally · Copy My Workflow"
             panel.isReleasedWhenClosed = false
-            panel.contentView = NSHostingView(rootView: LearnView(learn: learn))
+            panel.contentView = NSHostingView(rootView: LearnView(learn: learn, listen: { [weak self] in self?.handleVoice() }))
             panel.setContentSize(NSSize(width: 780, height: 565))
             panel.center()
             lessonWindow = panel

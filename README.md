@@ -64,13 +64,15 @@ Run `zsh Scripts/intent-bench.sh --compare gemma4:12b-it-qat` to test a smaller 
 
 Run `zsh Scripts/desktop-bench.sh` for temporary file tests and `zsh Scripts/intent-bench.sh --desktop` for first-choice scoring. The interactive `zsh Scripts/ScreenBench/desktop.sh` opens a temporary Chrome profile and moves the mouse. Leave Chrome in focus until it finishes.
 
-## Learn Mode
+## Copy My Workflow
 
-Open **Learn Mode** in Setup or from the menu bar. Explain your goal, perform the task yourself, then stop and review the timeline. Voice control is suspended while recording or paused. Screenshots and microphone clips are optional. Pause before sensitive activity. Remove private examples and attachments before saving. Unsaved recordings are lost on quit.
+Open **Copy My Workflow** from the menu bar or Setup. Start recording, switch to the app you want and perform the task. Stop from the floating bar. Sally builds an editable list of app switches, labelled clicks, scroll directions and common shortcuts. She finds controls by name during replay, so the target screen must be available.
 
-Reviewed examples are stored under `~/Library/Application Support/Sally/Lessons`. Use **Saved lessons** to find or delete them. A saved lesson provides training examples for later analysis. **Create workflow** separately saves a reviewed phrase and direct commands for immediate use through Sally’s normal approval rules.
+Replace or delete each marked step. Typing is omitted, so add a direct command for any text you want to reuse. Keep secrets out of saved steps. Choose a unique phrase and save up to 12 actions. Start listening and say the phrase, or type it in Sally. Normal approval settings apply. Manage phrases under **Voice workflows**.
 
-Tool preferences use local counts by app and task category from verified planner steps and supported single-action examples in saved lessons. They guide future choices. You can disable or clear them in Learn Mode. Counts are separate from saved lesson files.
+Voice control pauses during recording. Narration, audio clips and snapshots are optional and off by default. Pause before sensitive activity. Saving a workflow keeps the phrase and commands locally and discards unsaved recording data. To keep examples separately, review the **Recording** tab and save them before saving the workflow. **Saved recordings** opens `~/Library/Application Support/Sally/Lessons`. Unsaved recordings are lost on quit.
+
+Tool preferences use local counts by app and task category from verified planner steps and supported single-action examples in saved recordings. You can disable or clear them in Copy My Workflow. Recording does not train model weights.
 
 ## Command timing
 

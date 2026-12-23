@@ -61,13 +61,13 @@ enum LearnCapture {
         if flags == .command {
             return [kVK_ANSI_C:"Copy", kVK_ANSI_V:"Paste", kVK_ANSI_X:"Cut", kVK_ANSI_A:"Select all",
                     kVK_ANSI_Z:"Undo", kVK_ANSI_T:"New tab", kVK_ANSI_L:"Address bar",
-                    kVK_ANSI_F:"Find", kVK_ANSI_W:"Press command w"][Int(event.keyCode)]
+                    kVK_ANSI_N:"Press command n", kVK_ANSI_S:"Press command s", kVK_ANSI_F:"Press command f", kVK_ANSI_W:"Press command w"][Int(event.keyCode)]
         }
         guard flags.isEmpty else { return nil }
         return [kVK_Return:"Press Return", kVK_Tab:"Press Tab", kVK_Escape:"Press Escape"][Int(event.keyCode)]
     }
 
-    static func target(at point: CGPoint) -> (label: String?, command: String?)? {
+    static func target(at point: CGPoint, appPID: pid_t) -> (label: String?, command: String?)? {
         let system = AXUIElementCreateSystemWide()
         AXUIElementSetMessagingTimeout(system, 0.08)
         var hit: AXUIElement?
@@ -76,6 +76,7 @@ enum LearnCapture {
         var owner: pid_t = 0
         AXUIElementGetPid(element, &owner)
         guard owner != getpid() else { return nil }
+        guard owner == appPID else { return ("Window switch", nil) }
         for _ in 0..<5 {
             AXUIElementSetMessagingTimeout(element, 0.06)
             let role = element.read("AXRole") as? String ?? ""
@@ -85,9 +86,9 @@ enum LearnCapture {
                 return ("Input field", nil)
             }
             if ["AXButton","AXLink","AXMenuItem","AXCheckBox","AXRadioButton","AXPopUpButton","AXTabButton"].contains(role),
-               let raw = (element.read("AXTitle") ?? element.read("AXDescription")) as? String {
-                let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !name.isEmpty, name.count <= 100, !name.contains(where: \.isNewline) else { return (nil, nil) }
+               let name = ["AXTitle", "AXDescription"].compactMap({ element.read($0) as? String })
+                .map({ $0.trimmingCharacters(in: .whitespacesAndNewlines) }).first(where: { !$0.isEmpty }) {
+                guard name.count <= 100, !name.contains(where: \.isNewline) else { return (nil, nil) }
                 let cmd = "Click " + name
                 return (name, Commands.parse(cmd) == [.click(name)] ? cmd : nil)
             }
