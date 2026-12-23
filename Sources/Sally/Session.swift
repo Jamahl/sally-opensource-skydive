@@ -356,21 +356,23 @@ private extension Action {
                 direct = nil
             } else { direct = parsed }
         }
-        switch direct {
-        case [.stop]: stop(); return
-        case [.cancel]: reset(); grid.hide(); return
-        case [.cancelPrompt]:
+        if workflow == nil, direct?.count == 1, let action = direct?.first,
+           PromptCancel.handles(action, input: input) {
             prepareForInput()
             grid.hide()
-            phase = .busy("Checking visible dialogs", "Cancel")
+            phase = .busy("Checking visible alerts", Commands.describe(action))
             work = Task {
                 do {
-                    try await PromptCancel.run()
+                    let message = try await PromptCancel.resolve(action)
                     try Task.checkCancellation()
-                    show("Cancelled", "The prompt closed.", duration: 1.8)
+                    show("Dismissed", message, duration: 1.8)
                 } catch { handleFailure(error) }
             }
             return
+        }
+        switch direct {
+        case [.stop]: stop(); return
+        case [.cancel]: reset(); grid.hide(); return
         case [.help]: stop(); onHelp(); return
         case [.confirm]:
             if pending != nil { confirm() } else if work == nil { show("No pending action", "Give a new command.") }

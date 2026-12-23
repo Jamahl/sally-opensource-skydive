@@ -59,6 +59,12 @@ struct NotificationControls {
         return card
     }
 
+    func matchingBanner(_ query: String) throws -> VisibleBanner? {
+        let visible = try cards().map(\.banner)
+        guard visible.contains(where: { $0.matches(query) }) else { return nil }
+        return try VisibleBanner.select(query, from: visible)
+    }
+
     func read(_ query: String) async throws -> VisibleBanner {
         try resolve(query).banner
     }
@@ -113,31 +119,59 @@ enum PromptCancel {
 
     private static let protected = SallyError("macOS may protect this prompt. Click Cancel directly if it’s visible.")
 
-    static func run(onlyOwner: pid_t? = nil) async throws {
+    static func handles(_ action: Action, input: String) -> Bool {
+        switch action {
+        case .cancelPrompt: return true
+        case .dismissNotification(_, nil):
+            return input.contains(#/(?i)\b(?:notification|notifcation|alert)\b/#)
+                && !input.contains(#/(?i)\b(?:right|corner)\b/#)
+        default: return false
+        }
+    }
+
+    static func resolve(_ action: Action, onlyOwner: pid_t? = nil) async throws -> String {
         guard AXIsProcessTrusted() else { throw SallyError("Enable Accessibility in Sally Setup to press Cancel.") }
-        let match = try find(onlyOwner: onlyOwner)
+        let query: String
+        let implicit: Bool
+        switch action {
+        case .cancelPrompt(let name): query = name; implicit = false
+        case .dismissNotification(let name, nil): query = name; implicit = true
+        default: throw protected
+        }
+        // PID-scoped checks may never dismiss a real banner.
+        let center = implicit && onlyOwner == nil ? try NotificationControls() : nil
+        let banner = try center?.matchingBanner(query)
+        let prompt = try find(query, alertsOnly: implicit, onlyOwner: onlyOwner)
+        if let banner, let center {
+            guard prompt == nil else { throw SallyError("Both a banner and a dialog match. Say press Cancel or name the banner.") }
+            return try await center.dismiss(query, id: banner.id)
+        }
+        guard let match = prompt else {
+            throw SallyError("No matching accessible alert. If macOS protects this prompt, click Cancel directly.")
+        }
         var owner: pid_t = 0
         guard AXUIElementGetPid(match.dialog, &owner) == .success,
               onlyOwner == nil || owner == onlyOwner else { throw protected }
         try Task.checkCancellation()
-        guard let current = candidate(match.button, in: match.dialog), current.frame == match.frame,
+        guard identifies(query, dialog: match.dialog, owner: owner),
+              let current = candidate(match.button, in: match.dialog), current.frame == match.frame,
               isVisible(current) else { throw protected }
         try Task.checkCancellation()
         guard AXUIElementPerformAction(current.button, "AXPress" as CFString) == .success else { throw protected }
         // Do not retry. An identical second prompt could appear in the same position.
         for delay in [35, 65, 120, 200, 350] {
             try await Task.sleep(for: .milliseconds(delay))
-            if kill(owner, 0) == -1 && errno == ESRCH { return }
+            if kill(owner, 0) == -1 && errno == ESRCH { return "The prompt closed." }
             var value: CFTypeRef?
-            if AXUIElementCopyAttributeValue(current.dialog, "AXRole" as CFString, &value) == .invalidUIElement { return }
-            if current.dialog.read("AXHidden") as? Bool == true { return }
+            if AXUIElementCopyAttributeValue(current.dialog, "AXRole" as CFString, &value) == .invalidUIElement { return "The prompt closed." }
+            if current.dialog.read("AXHidden") as? Bool == true { return "The prompt closed." }
             if let windows = AXUIElementCreateApplication(owner).read("AXWindows") as? [AXUIElement],
-               !windows.contains(current.dialog), !isVisible(current) { return }
+               !windows.contains(current.dialog), !isVisible(current) { return "The prompt closed." }
         }
         throw SallyError("Cancel was pressed once. I couldn’t verify the prompt closed.")
     }
 
-    private static func find(onlyOwner: pid_t?) throws -> Match {
+    private static func find(_ query: String, alertsOnly: Bool, onlyOwner: pid_t?) throws -> Match? {
         guard let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
             kCGNullWindowID) as? [[String: Any]] else { throw protected }
         var seen = Set<pid_t>()
@@ -156,21 +190,48 @@ enum PromptCancel {
             AXUIElementSetMessagingTimeout(app, 0.08)
             var roots = app.read("AXWindows") as? [AXUIElement] ?? []
             if let focused = asElement(app.read("AXFocusedWindow")), !roots.contains(focused) { roots.append(focused) }
+            let service = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier ?? ""
+            let systemPrompt = ["com.apple.coreauthui", "com.apple.securityagent",
+                                "com.apple.localauthentication.uiagent"].contains(service.lowercased())
             for root in roots {
-                guard let node = Node(root), node.frame?.isEmpty == false else { continue }
-                var dialogs = root.read("AXSheets") as? [AXUIElement] ?? []
-                if node.rawRole == "AXSheet" || ["AXDialog", "AXSystemDialog", "AXAlert"].contains(node.subrole)
+                // Avoid fetching children and web metadata for ordinary app windows.
+                let subrole = root.read("AXSubrole") as? String ?? ""
+                let alert = ["AXSystemDialog", "AXAlert"].contains(subrole) || systemPrompt
+                    || (subrole == "AXDialog" && root.read("AXModal") as? Bool == true)
+                if alertsOnly && !alert { continue }
+                var dialogs = alertsOnly ? [] : (root.read("AXSheets") as? [AXUIElement] ?? [])
+                if alert || subrole == "AXDialog" || root.read("AXRole") as? String == "AXSheet"
                     || root.read("AXModal") as? Bool == true || root.read("AXCancelButton") != nil {
                     dialogs.append(root)
                 }
-                for dialog in dialogs {
+                for dialog in dialogs where identifies(query, dialog: dialog, owner: pid) {
                     try collect(dialog, into: &matches)
                 }
             }
         }
         guard matches.count <= 1 else { throw SallyError("More than one dialog has Cancel. Bring just one into view.") }
-        guard let match = matches.first else { throw SallyError("No accessible Cancel button on a visible dialog. If macOS protects it, click Cancel directly.") }
-        return match
+        return matches.first
+    }
+
+    // An authorization service can own the window. Match the displayed app
+    // heading as well as the owner, never an arbitrary mention in the body.
+    private static func identifies(_ query: String, dialog: AXUIElement, owner: pid_t) -> Bool {
+        if query.isEmpty { return true }
+        func equal(_ name: String?) -> Bool {
+            name?.trimmingCharacters(in: .whitespacesAndNewlines).localizedCaseInsensitiveCompare(query) == .orderedSame
+        }
+        if equal(NSRunningApplication(processIdentifier: owner)?.localizedName)
+            || equal(dialog.read("AXTitle") as? String) { return true }
+        var pending = [dialog]
+        for _ in 0..<64 {
+            guard let item = pending.popLast() else { break }
+            guard let node = Node(item), node.allowed else { continue }
+            if node.rawRole == "AXStaticText", equal(item.read("AXValue") as? String) { return true }
+            if ["AXWindow", "AXSheet", "AXGroup", "AXScrollArea"].contains(node.rawRole) {
+                pending.append(contentsOf: node.children)
+            }
+        }
+        return false
     }
 
     private static func collect(_ dialog: AXUIElement, into matches: inout [Match]) throws {

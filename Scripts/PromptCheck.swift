@@ -10,7 +10,7 @@ import SallyCore
             app.setActivationPolicy(.accessory)
             app.finishLaunching()
             let alert = NSAlert()
-            alert.messageText = "Sally test only"
+            alert.messageText = "Devin"
             alert.informativeText = "Checking Cancel on a temporary local dialog."
             alert.addButton(withTitle: "Continue")
             alert.addButton(withTitle: "Cancel")
@@ -19,17 +19,31 @@ import SallyCore
             alert.window.orderFrontRegardless()
             exit(alert.runModal() == .alertSecondButtonReturn ? 0 : 1)
         }
+        for phrase in ["press cancel on the screen", "clear that notification", "clear the Devin notification",
+                       "press cancel on that notification", "press cancel on that notifcation"] {
+            try await check(phrase)
+        }
+    }
+
+    @MainActor static func check(_ phrase: String) async throws {
         let child = Process()
         child.executableURL = Bundle.main.executableURL
         child.arguments = ["--alert"]
         try child.run()
         defer { if child.isRunning { child.terminate() } }
         try await Task.sleep(for: .seconds(1))
-        guard child.isRunning, Commands.parseSpeech("Press Cancel on that notification") == [.cancelPrompt]
+        guard child.isRunning, let actions = Commands.parseSpeech(phrase), actions.count == 1,
+              let action = actions.first, PromptCancel.handles(action, input: phrase)
         else { throw SallyError("Fixture or parser unavailable.") }
-        try await PromptCancel.run(onlyOwner: child.processIdentifier)
+        if phrase.contains("Devin") {
+            do {
+                _ = try await PromptCancel.resolve(.dismissNotification("unrelated"), onlyOwner: child.processIdentifier)
+                throw SallyError("Dismissed the wrong app.")
+            } catch let error as SallyError where error.localizedDescription.hasPrefix("No matching") {}
+        }
+        _ = try await PromptCancel.resolve(action, onlyOwner: child.processIdentifier)
         for _ in 0..<20 where child.isRunning { try await Task.sleep(for: .milliseconds(25)) }
         guard !child.isRunning, child.terminationStatus == 0 else { throw SallyError("Wrong alert result.") }
-        print("Verified Cancel on the floating native dialog")
+        print("Verified Cancel on the floating native dialog", phrase)
     }
 }

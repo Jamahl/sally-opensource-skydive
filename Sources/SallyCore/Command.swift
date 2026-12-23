@@ -44,7 +44,7 @@ public enum Action: Equatable, Sendable {
     case input(field: String?, value: String?)
     case cursorInfo, cursorLink
     case dismissNotification(String, id: String? = nil), readNotification(String), describeDisplay(String)
-    case cancelPrompt
+    case cancelPrompt(String)
     case dismissOverlay(String)
     case personal(ProfileKey, field: String?), playback(playing: Bool)
     case history(forward: Bool), focusWindow(String)
@@ -116,7 +116,7 @@ public enum Commands {
         case .grid(let command): return "Grid · \(command.capitalized)"
         case .stop: return "Stop listening"
         case .confirm: return "Confirm"
-        case .cancelPrompt: return "Press Cancel on the visible prompt"
+        case .cancelPrompt(let name): return name.isEmpty ? "Press Cancel on the visible prompt" : "Press Cancel on the \(name) prompt"
         case .cancel: return "Cancel"
         case .help: return "Show commands"
         }

@@ -7,11 +7,16 @@ extension Commands {
            text.wholeMatch(of: #/what(?: is|'s|’s) (?:in|at) (?:the )?(?:top|bottom|upper|lower)[ -](?:left|right)(?: hand)?(?: corner)?(?: of (?:the |my |this )?(?:screen|display))?/#) != nil {
             return .describeDisplay(text)
         }
+        let text = text.replacing(#/\bnotifcation\b/#, with: "notification")
         // “Cancel” alone stops Sally. An explicit button request targets the desktop.
-        if text.wholeMatch(of: #/(?:press|click(?: on)?|tap(?: on)?|hit|choose|select) (?:the )?cancel(?: button)? (?:on|in|for) (?:that |the |this )?(?:(?:system|security|authorization|authentication|password|touch id|update) )?(?:notification|alert|prompt|dialog(?:ue)?(?: box)?|pop[ -]?up|sheet|window)(?: please)?/#) != nil ||
+        if text.wholeMatch(of: #/(?:press|click(?: on)?|tap(?: on)?|hit|choose|select) (?:the )?cancel(?: button)? (?:on|in|for) (?:that |the |this |my )?(?:(?:system|security|authorization|authentication|password|touch id|update) )?(?:notification|alert|prompt|dialog(?:ue)?(?: box)?|pop[ -]?up|sheet|window|screen|display|monitor)(?: please)?/#) != nil ||
             text.wholeMatch(of: #/(?:press|hit) (?:the )?cancel(?: button)?(?: please)?/#) != nil ||
-            text.wholeMatch(of: #/cancel (?:that |the |this )?(?:(?:system|security|authorization|authentication|password|touch id|update) )?(?:notification|alert|prompt)(?: please)?/#) != nil {
-            return .cancelPrompt
+            text.wholeMatch(of: #/cancel (?:that |the |this |my )?(?:(?:system|security|authorization|authentication|password|touch id|update) )?(?:notification|alert|prompt)(?: please)?/#) != nil {
+            return .cancelPrompt("")
+        }
+        if let named = text.wholeMatch(of: #/(?:press|click(?: on)?|tap|hit|select) (?:the )?cancel(?: button)? (?:on|in|for) (?:that |the |this )?([\p{L}\d][\p{L}\d .&'’_-]{0,63}?) (?:notification|alert|prompt|dialog|pop[ -]?up)(?: please)?/#),
+           !named.1.contains(#/\b(?:all|except|and|then|never|don't)\b/#) {
+            return .cancelPrompt(String(named.1))
         }
         guard text.contains(#/\b(?:notification|banner|alert)\b/#), !isPageBanner(text) else { return nil }
         let line = text.replacing(#/,? (?:please|too|as well)$/#, with: "")
@@ -55,7 +60,9 @@ public struct VisibleBanner: Equatable, Sendable {
         text.lowercased().split { !$0.isLetter && !$0.isNumber }.joined(separator: " ")
     }
 
-    private func matches(_ name: String) -> Bool {
+    public func matches(_ query: String) -> Bool {
+        let name = Self.words(query)
+        guard !name.isEmpty || query.isEmpty else { return false }
         if name.isEmpty { return true }
         let app = Self.words(source)
         let heading = Self.words(title)
