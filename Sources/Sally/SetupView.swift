@@ -212,6 +212,10 @@ struct SetupView: View {
                                 Text(sample).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                             }
                         }
+                    } else if let control = RecentCommands.control(example) {
+                        Text(control == .show ? "Show recent command summaries" : "Clear recent command summaries")
+                            .fontWeight(.semibold).foregroundStyle(violet)
+                        Text("Sally remembers up to five commands for two minutes. Stopping listening clears them.")
                     } else if let actions = preview {
                         Text(ActionPolicy.needsReview(actions, planned: false) ? "Review required" : "Direct command")
                             .fontWeight(.semibold).foregroundStyle(violet)
@@ -235,6 +239,8 @@ struct SetupView: View {
     }
 
     private static let samples = [
+        ("Recent actions", "“Show recent commands”   ·   “Clear recent commands”"),
+        ("Follow-ups", "“Highlight the second paragraph” then “Now the next one”"),
         ("My context", "“Enter my name”   ·   “Enter my email into the email field”"),
         ("Spotify", "“Play the first song in this playlist”   ·   “Play track number 3” with the track list visible"),
         ("Playback", "“Play video”   ·   “Pause the video”   ·   “Resume playback”"),

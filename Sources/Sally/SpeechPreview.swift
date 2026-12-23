@@ -21,7 +21,7 @@ import SallyCore
     }
     private(set) var snapshot: ControlSnapshot?
 
-    func update(_ text: String, target: Target, model: LocalModel) {
+    func update(_ text: String, target: Target, model: LocalModel, recent: RecentCommands = RecentCommands()) {
         if owner != target.pid { clear() }
         guard text != phrase else { return }
         interpretation?.cancel()
@@ -45,7 +45,8 @@ import SallyCore
             case .fill, .focus, .click, .input, .personal:
                 discover(target, forPlanner: false)
             case nil:
-                if model.ready, let request = GoalRequest.quickIntent(text, app: target.name) {
+                if model.ready, var request = GoalRequest.quickIntent(text, app: target.name) {
+                    request.recentCommands = recent.summaries()
                     discover(target, forPlanner: nil)
                     prediction = Task {
                         do { try await Task.sleep(for: .milliseconds(90)) } catch { return nil }

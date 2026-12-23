@@ -268,6 +268,15 @@ struct ControlLabel: Equatable, Sendable {
 }
 
 struct WindowIdentity: Equatable, @unchecked Sendable {
+    // A process-local fingerprint lets short-term memory discard the title and URL.
+    var contextKey: Int {
+        var hash = Hasher()
+        hash.combine(CFHash(element))
+        hash.combine(title)
+        hash.combine(document)
+        return hash.finalize()
+    }
+
     let element: AXUIElement
     let title: String?
     let document: String?

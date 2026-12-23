@@ -64,6 +64,7 @@ public struct GoalRequest: Encodable, Sendable {
     public let background: String
     public let date: String
     public var previousAction: String?
+    public var recentCommands: [String]?
     public var desktop: [String]?
 
     public init(goal: String, screen: GoalScene, history: [String] = [], feedback: String = "", background: String = "") {

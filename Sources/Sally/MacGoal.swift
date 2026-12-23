@@ -5,7 +5,8 @@ import SallyCore
 @MainActor final class MacGoal {
     let goal: String
     var previousAction: String?
-    private(set) var lastVerified: Action?
+    var recentCommands: [String]?
+    var didVerify: ((Action, Target) -> Void)?
     /// Called with each chosen step before any review.
     var willAct: ((Action) -> Void)?
     private(set) var target: Target
@@ -24,7 +25,7 @@ import SallyCore
 
     func run(visual: Bool, progress: (String, String) -> Void,
              review: (Action, Target) async throws -> Void) async throws -> GoalResult {
-        try await GoalLoop.run(goal: goal, initial: window.scene, notes: notes, visual: visual, previousAction: previousAction,
+        try await GoalLoop.run(goal: goal, initial: window.scene, notes: notes, visual: visual, previousAction: previousAction, recentCommands: recentCommands,
             refresh: {
                 let fresh = try await self.target.observe(self.goal)
                 guard self.window.samePage(as: fresh) else { throw SallyError("The page changed during planning.") }
@@ -57,7 +58,7 @@ import SallyCore
                 let app = self.target.name
                 let effect = try await self.perform(move)
                 if case .observed = effect {
-                    self.lastVerified = move.action
+                    self.didVerify?(move.action, self.target)
                     ToolMemory.record(move.action, goal: self.goal, app: app)
                 } else {
                     ToolMemory.record(move.action, goal: self.goal, app: app, success: false)

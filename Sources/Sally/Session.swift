@@ -56,7 +56,19 @@ private extension Action {
     private var lastBanner: (id: String, pid: pid_t, expires: ContinuousClock.Instant)?
     private var tabChoices: ChromeTabs.Choices?
     private var choices: (items: ClickChoices, pid: pid_t)?
-    private var recent: (pid: pid_t, summary: String, expires: ContinuousClock.Instant)?
+    private var recent = RecentCommands()
+    private var expiry: Task<Void, Never>?
+
+    private func scheduleExpiry() {
+        expiry?.cancel()
+        guard let deadline = recent.nextExpiry else { return }
+        expiry = Task { [weak self] in
+            do { try await Task.sleep(until: deadline, clock: .continuous) }
+            catch { return }
+            self?.recent.expire()
+            self?.scheduleExpiry()
+        }
+    }
     private var lastClick: ClickAnchor?
     private var forgetClick: Task<Void, Never>?
 
@@ -86,7 +98,7 @@ private extension Action {
               reasoning || (work == nil && phase == .listening) else { return }
         if spokenTarget == nil { spokenTarget = currentTarget() }
         guard let spokenTarget, AXIsProcessTrusted() else { return }
-        preview.update(text, target: spokenTarget, model: model)
+        preview.update(text, target: spokenTarget, model: model, recent: recent)
     }
 
     init() {
@@ -203,7 +215,8 @@ private extension Action {
     }
 
     func stop() {
-        recent = nil
+        expiry?.cancel()
+        recent = RecentCommands()
         lastBanner = nil
         model.screen.stop()
         speech.onAudio = nil
@@ -305,6 +318,22 @@ private extension Action {
         let input = raw
             .replacing(#/(?i)^(?:hey )?sally,? +/#, with: "")
         guard !input.isEmpty else { return }
+        if let control = RecentCommands.control(input) {
+            switch control {
+            case .show:
+                prepareForInput()
+                let lines = recent.summaries()?.reversed().joined(separator: "\n")
+                show("Recent commands · newest first", lines ?? "No recent commands.", duration: 10)
+            case .clear:
+                reset()
+                expiry?.cancel()
+                recent = RecentCommands()
+                lastBanner = nil
+                show("Cleared", "Recent command context cleared.")
+            }
+            return
+        }
+        var contextTarget: Target?
         let previous = lastBanner
         lastBanner = nil
         let tabs = tabChoices
@@ -356,10 +385,21 @@ private extension Action {
                 direct = nil
             } else {
                 do {
-                    direct = try SpokenApp.bind(parsed, input: input, spoken: listening, names: Launcher.appNames)
+                    let current = target ?? spokenTarget ?? currentTarget()
+                    if let current, (work == nil || reasoning), pending == nil,
+                       let followUp = try recent.followUp(input, pid: current.pid, window: {
+                           guard let owner = NSRunningApplication(processIdentifier: current.pid),
+                                 let identity = try? MacControls(pid: current.pid).windowIdentity() else { return nil }
+                           contextTarget = Target(owner, identity: identity)
+                           return identity.contextKey
+                       }), current.pid == currentTarget()?.pid {
+                        direct = [followUp]
+                    } else {
+                        direct = try SpokenApp.bind(parsed, input: input, spoken: listening, names: Launcher.appNames)
+                    }
                 } catch {
                     prepareForInput()
-                    show("Apps", error.localizedDescription, error: true)
+                    show("Needs input", error.localizedDescription, error: true)
                     return
                 }
             }
@@ -373,6 +413,8 @@ private extension Action {
                 do {
                     let message = try await PromptCancel.resolve(action)
                     try Task.checkCancellation()
+                    recent.record(action, app: "macOS", pid: 0)
+                    scheduleExpiry()
                     show("Dismissed", message, duration: 1.8)
                 } catch { handleFailure(error) }
             }
@@ -402,7 +444,7 @@ private extension Action {
         if interrupt || pending != nil { queued.removeAll() }
         // An explicit new command supersedes an unconfirmed plan.
         if pending != nil && direct == nil { reset(); show("Cancelled", "Give a new command."); return }
-        let started = target ?? spokenTarget ?? currentTarget()
+        let started = contextTarget ?? target ?? spokenTarget ?? currentTarget()
         var state = interrupt ? nil : preview.snapshot(for: started)
         // Named clicks, fills and focus re-check the chosen control on the live screen and scan
         // again if it moved, changed or is covered. An unrelated change, like a blinking caret,
@@ -477,7 +519,8 @@ private extension Action {
                     }
                     return
                 }
-                let quick = model.ready ? GoalRequest.quickIntent(input, app: active.name) : nil
+                var quick = model.ready ? GoalRequest.quickIntent(input, app: active.name) : nil
+                quick?.recentCommands = recent.summaries()
                 let browser = model.routerReady && active.isBrowser ? BrowserRequest(input) : nil
                 // Bind app-relative predictions before waiting for inference.
                 if !noWindow && (browser != nil || prediction != nil || quick != nil) {
@@ -529,8 +572,11 @@ private extension Action {
         let locked = try await active.locked()
         try Task.checkCancellation()
         let runner = try await MacGoal(input, in: locked, model: model, grid: grid, previous: lastClick)
-        if let recent, recent.pid == locked.pid, recent.expires > .now {
-            runner.previousAction = recent.summary
+        runner.previousAction = recent.previous(pid: locked.pid)
+        runner.recentCommands = recent.summaries()
+        let turn = UUID()
+        runner.didVerify = { [weak self] action, target in
+            self?.record(action, in: target, turn: turn)
         }
         runner.willAct = { [weak self] action in
             guard !Task.isCancelled else { return }
@@ -553,7 +599,6 @@ private extension Action {
         })
         try Task.checkCancellation()
         try await check(runner.target)
-        if let action = runner.lastVerified { record(action, in: runner.target) }
         timing?.count(steps: result.actions)
         if result.needsInput {
             finishTiming(.asked)
@@ -583,6 +628,7 @@ private extension Action {
                     try await check(destination.target)
                     try await destination.target.insert(text, into: destination.field)
                     try Task.checkCancellation()
+                    record(.type(""), in: destination.target, turn: UUID())
                     if !continueQueue(after: destination.target) { show("Text entered", destination.field.name, duration: 1.8) }
                 } catch { handleFailure(error) }
             }
@@ -630,21 +676,10 @@ private extension Action {
         dismiss(after: 25)
     }
 
-    // Only retain bounded, non-literal context. Never carry typed values, URLs,
-    // clipboard contents or control names into the next request.
-    private func record(_ action: Action, in target: Target) {
-        let summary: String
-        switch action {
-        case .folder, .history, .playback, .selectParagraph, .copyParagraph, .webLink, .scroll:
-            summary = Commands.describe(action)
-        case .click: summary = "Clicked a control"
-        case .fill, .type, .input: summary = "Entered text"
-        case .launch: summary = "Opened current application"
-        case .chromeTab: summary = "Switched Chrome tab"
-        case .search: summary = "Searched"
-        default: recent = nil; return
-        }
-        recent = (target.pid, summary, .now + .seconds(45))
+    private func record(_ action: Action, in target: Target, turn: UUID) {
+        guard !Task.isCancelled else { return }
+        recent.record(action, app: target.name, pid: target.pid, window: target.identity?.contextKey, turn: turn)
+        scheduleExpiry()
     }
 
     private func execute(_ actions: [Action], from initial: Target, chosenTab: ChromeTabs.Tab? = nil,
@@ -652,6 +687,7 @@ private extension Action {
         try Task.checkCancellation()
         reasoning = false
         let start = ContinuousClock.now
+        let turn = UUID()
         var target = initial
         var verified: Int?
         var dismissed: String?
@@ -691,6 +727,7 @@ private extension Action {
                 try await review(Array(actions[index...]), target: target.locked())
                 return
             }
+            var context: Target?
             let previous = lastClick
             remember(nil)
             if actions.count > 1 { phase = .busy(target.name, Commands.describe(action)) }
@@ -782,10 +819,16 @@ private extension Action {
                 let browser = index > 0 ? target.name.lowercased() : ""
                 target = try await Launcher.visit(link, browser: ["google chrome","safari"].contains(browser) ? browser : nil)
             case .grid(let cmd): try await grid.run(cmd, target: target)
+            case .selectParagraph:
+                let locked = try await target.locked()
+                try await locked.execute(action)
+                context = locked
             case .copyParagraph(let index):
                 let locked = try await target.locked()
                 let text = try await locked.copyParagraph(index)
+                context = locked
                 if actions.count == 1 {
+                    record(action, in: locked, turn: turn)
                     if !continueQueue(after: locked) { show("Paragraph copied", String(text.prefix(120)), duration: 3) }
                     return
                 }
@@ -863,7 +906,7 @@ private extension Action {
                 }
             default: try await target.execute(action)
             }
-            record(action, in: target)
+            record(action, in: context ?? target, turn: turn)
             if batch { break }
             if index + 1 < actions.count || !queued.isEmpty {
                 switch action {

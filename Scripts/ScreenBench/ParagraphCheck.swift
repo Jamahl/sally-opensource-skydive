@@ -36,17 +36,21 @@ import SallyCore
             throw SallyError("Didn’t recognize the combined banner and paragraph command.")
         }
         let session = Session()
-        session.beginTyping()
-        session.handleTyped(request)
-        for _ in 0..<160 {
-            try await Task.sleep(for: .milliseconds(15))
-            guard try controls.windowIdentity() == window else { throw SallyError("Lost the fixture.") }
-            if case .message(_, let detail, let error) = session.phase {
-                guard !error else { throw SallyError(detail) }
-                break
+        func submit(_ command: String) async throws {
+            guard VoiceWorkflow.match(command) == nil, try controls.windowIdentity() == window else { exit(2) }
+            session.beginTyping()
+            session.handleTyped(command)
+            for _ in 0..<160 {
+                try await Task.sleep(for: .milliseconds(15))
+                guard try controls.windowIdentity() == window else { throw SallyError("Lost the fixture.") }
+                if case .message(_, let detail, let error) = session.phase {
+                    guard !error else { throw SallyError(detail) }
+                    return
+                }
             }
+            throw SallyError("Command sequence did not complete.")
         }
-        guard case .message(_, _, false) = session.phase else { throw SallyError("Command sequence did not complete.") }
+        try await submit(request)
         // The page's selectionchange handler and Chrome's accessibility tree
         // can update at different times. Poll the fixture, never repeat a click.
         func expect(_ result: String) async throws {
@@ -60,6 +64,21 @@ import SallyCore
         }
         try await expect("Selected paragraph 1")
         print("Dismissed support banner and selected paragraph 1 via Session")
+        try await submit("now the next one")
+        try await expect("Selected paragraph 2")
+        try await submit("highlight the previous paragraph")
+        try await expect("Selected paragraph 1")
+        try await submit("show recent commands")
+        guard case .message(_, let history, false) = session.phase,
+              history.contains("paragraph 2"), history.contains("paragraph 1") else {
+            throw SallyError("Missing command context.")
+        }
+        try await submit("clear recent commands")
+        try await submit("show recent commands")
+        guard case .message(_, "No recent commands.", false) = session.phase else {
+            throw SallyError("Command context was not cleared.")
+        }
+        print("Verified paragraph follow-ups, memory display and clearing via Session")
         let phrases = ["highlight the second paragraph",
                        "highlight the third paragraph", "select the fourth paragraph",
                        "select the fifth paragraph", "highlight the sixth paragraph"]
