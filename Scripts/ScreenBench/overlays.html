@@ -49,6 +49,21 @@ main{margin:140px auto;width:680px}button{font:inherit;padding:6px 15px}
     Final days of our year-end appeal. <button>Continue</button>
   </aside>
 </template>
+<template>
+  <div class="upper">Invitation <button>Accept</button></div>
+  <div class="lower"><button>Manage cookies</button><button data-result="Accepted cookies">Accept</button></div>
+</template>
+<template>
+  <div role="dialog"><p>We use cookies</p>
+    <button>Accept all</button><button data-result="Restricted cookies">Reject all</button>
+  </div>
+</template>
+<template>
+  <div class="lower">Accept the invitation <button>Accept</button></div>
+</template>
+<template>
+  <div class="lower">Manage cookies <button aria-label="Accept">Buy now</button></div>
+</template>
 <section></section>
 <script>
 const result = document.querySelector("output")

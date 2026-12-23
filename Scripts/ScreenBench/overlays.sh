@@ -2,8 +2,10 @@
 set -euo pipefail
 cd "${0:A:h:h:h}"
 mkdir -p work/banner
-cat Sources/Sally/{ScreenRegion,MacControls,AppCommand,SpatialClick,IconGlyph,PageOverlay,TextSpan}.swift Scripts/ScreenBench/OverlayCheck.swift > work/banner/main.swift
-swiftc work/banner/main.swift Sources/SallyCore/*.swift -o work/banner/overlay
+setopt extendedglob
+swift build
+swiftc -I .build/debug/Modules .build/debug/SallyCore.build/*.swift.o \
+    .build/debug/Sally.build/*.swift.o~*/SallyApp.swift.o Scripts/ScreenBench/OverlayCheck.swift -o work/banner/overlay
 if ioreg -n Root -d 1 | grep -q '"CGSSessionScreenIsLocked"=Yes'; then echo 'Session locked'; exit 2; fi
 dir=$(mktemp -d -t sally-overlay)
 chrome="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"

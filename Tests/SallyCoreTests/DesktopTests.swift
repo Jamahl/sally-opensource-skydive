@@ -122,6 +122,20 @@ import SallyCore
         #expect(Commands.parseSpeech("type close that banner on the Guardian") == [.type(phrase)])
     }
 
+    @Test func cookieBannerChoices() throws {
+        #expect(Commands.parseSpeech("close that cookie banner") == [.dismissOverlay("cookie banner")])
+        #expect(try CookiePolicy.ask.select([.accept]) == nil)
+        #expect(try CookiePolicy.accept.select([.necessary, .accept]) == 1)
+        #expect(try CookiePolicy.preferNecessary.select([.accept, .necessary]) == 1)
+        #expect(try CookiePolicy.preferNecessary.select([.accept]) == 0)
+        #expect(throws: SallyError.self) { try CookiePolicy.accept.select([.accept, .accept]) }
+        #expect(CookiePolicy.Choice("ACCEPT ALL COOKIES") == .accept)
+        #expect(CookiePolicy.Choice("Accept necessary cookies only") == .necessary)
+        for label in ["Manage cookies", "Accept terms", "Accept invitation", "Accept & pay", "Agree"] {
+            #expect(CookiePolicy.Choice(label) == nil)
+        }
+    }
+
     @Test func pageOverlays() {
         #expect(Commands.parseSpeech("Can you get rid of that banner?") == [.dismissOverlay("banner")])
         #expect(Commands.parseSpeech("dismiss the donation pop up") == [.dismissOverlay("donation popup")])

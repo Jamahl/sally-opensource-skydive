@@ -411,6 +411,7 @@ private struct ProfileView: View {
 }
 
 private struct ApprovalSettings: View {
+    @AppStorage(CookiePolicy.key) private var cookies = CookiePolicy.ask
     @State private var disabled = Set(UserDefaults.standard.stringArray(forKey: ActionPolicy.preference) ?? [])
 
     var body: some View {
@@ -418,10 +419,18 @@ private struct ApprovalSettings: View {
             HStack {
                 Text("Ask before running").font(.headline)
                 Spacer()
-                Button("Restore defaults") { update([]) }.disabled(disabled.isEmpty)
+                Button("Restore defaults") { update([]); cookies = .ask }.disabled(disabled.isEmpty && cookies == .ask)
             }
             Text("Off lets a command run immediately. Any other matching rule still applies. Nearby speech can trigger actions.")
                 .foregroundStyle(muted).fixedSize(horizontal: false, vertical: true)
+            Picker("Cookie banners", selection: $cookies) {
+                Text("Ask me").tag(CookiePolicy.ask)
+                Text("Prefer necessary only, otherwise accept").tag(CookiePolicy.preferNecessary)
+                Text("Accept cookies").tag(CookiePolicy.accept)
+            }
+            Text("When you ask to close a cookie banner, Sally tries Close first. If there’s no close button, this choice applies across sites. Accepting may allow tracking.")
+                .foregroundStyle(muted).fixedSize(horizontal: false, vertical: true)
+            Divider()
             ForEach(ActionPolicy.groups, id: \.self) { rule in row(rule) }
             Divider()
             Text("Click labels").font(.headline)

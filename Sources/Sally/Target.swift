@@ -284,7 +284,7 @@ struct Target {
         case .closeWindow: try controls.closeWindow()
         case .dismissOverlay(let name):
             if controls.browser {
-                try controls.dismissOverlay(name)
+                try await controls.dismissOverlay(name)
             } else if name == "banner" {
                 _ = try await NotificationControls().dismiss("")
             } else if ["popup", "modal", "dialog", "dialog box"].contains(name) {

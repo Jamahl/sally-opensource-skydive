@@ -1,11 +1,12 @@
 import AppKit
 import Carbon
+import ScreenCaptureKit
+import Vision
 #if canImport(SallyCore)
 import SallyCore
 #endif
 
-/// A close control must belong to the obstructing page surface. Never infer
-/// consent from a dismissal request, or press a browser window/tab close button.
+/// Only use buttons inside the obstructing page surface. Consent requires a saved preference.
 private struct PageOverlay {
     let panel: AXUIElement
     let button: AXUIElement
@@ -16,18 +17,20 @@ private struct PageOverlay {
     private static let dismiss = #/^(?:[x×✕✖✗]|not now|maybe later|(?:close|dismiss|hide|collapse|minimi[sz]e)(?: (?:the|this))?(?: (?:cookies?|consent|privacy|appeal|donation|support|fundraising|newsletter|subscription|promo|promotional|advertising))?(?: (?:banner|message|notice|notification|prompt|dialog|pop[ -]?up|modal|overlay|ad|advertisement|button|panel))?)$/#
     private static let surface = #/(?:^|[ _-])(?:overlay|banner|modal|popup|pop-up|popover|bottom-sheet|sticky|toast|interstitial|consent|cookies?|fundraising|donation)(?:$|[ _-])/#
 
-    static func matchesButton(_ label: ControlLabel, element: AXUIElement) -> Bool {
+    static func matchesButton(_ label: ControlLabel, element: AXUIElement,
+                              cookie: CookiePolicy.Choice? = nil) -> Bool {
         guard label.role == "button", label.onPage, let frame = label.frame,
               frame.width >= 10, frame.height >= 10 else { return false }
-        func neutral(_ text: String) -> Bool {
-            text.lowercased().trimmingCharacters(in: .whitespacesAndNewlines).wholeMatch(of: dismiss) != nil
+        func matches(_ text: String) -> Bool {
+            if let cookie { return CookiePolicy.Choice(text) == cookie }
+            return text.lowercased().trimmingCharacters(in: .whitespacesAndNewlines).wholeMatch(of: dismiss) != nil
         }
-        guard ([label.name] + label.aliases).allSatisfy(neutral), let node = Node(element) else { return false }
+        guard ([label.name] + label.aliases).allSatisfy(matches), let node = Node(element) else { return false }
         // A site can expose a different accessible name and visible caption.
         return node.children.allSatisfy { child in
             guard child.read("AXRole") as? String == "AXStaticText",
                   let caption = child.read("AXValue") as? String, !caption.isEmpty else { return true }
-            return neutral(caption)
+            return matches(caption)
         }
     }
 
@@ -63,11 +66,12 @@ private struct PageOverlay {
         return nil
     }
 
-    func matches(_ request: String, viewport: CGRect) -> Bool {
+    func matches(_ request: String, viewport: CGRect, requireCookieText: Bool = false) -> Bool {
         if request.contains("bottom"), bounds.midY <= viewport.midY { return false }
         if request.contains("top"), bounds.midY >= viewport.midY { return false }
         let topic: Regex<Substring>
         switch request {
+        case _ where requireCookieText: topic = #/\bcookies?\b/#
         case _ where request.contains(#/\b(?:cookies?|consent|privacy)\b/#): topic = #/\b(?:cookies?|consent|privacy|tracking)\b/#
         case _ where request.contains(#/\b(?:appeal|donation|fundraising|support)\b/#): topic = #/\b(?:appeal|support|donat\w+|contribut\w+|fundrais\w+)\b/#
         case _ where request.contains(#/\b(?:subscription|newsletter|sign[ -]?up)\b/#): topic = #/\b(?:subscrib\w*|subscription|newsletter|sign[ -]?up)\b/#
@@ -80,7 +84,7 @@ private struct PageOverlay {
             guard let element = pending.popLast() else { break }
             guard let node = Node(element), node.allowed, node.role != "field" else { continue }
             let caption = node.rawRole == "AXStaticText" ? element.read("AXValue") as? String : node.label?.name
-            let text = (node.classes + [String((caption ?? "").prefix(256)), element.read("AXDescription") as? String ?? ""])
+            let text = ((requireCookieText ? [] : node.classes) + [String((caption ?? "").prefix(256)), element.read("AXDescription") as? String ?? ""])
                 .joined(separator: " ").lowercased().replacing("_", with: " ")
             if text.contains(topic) { return true }
             pending.append(contentsOf: node.children.prefix(48))
@@ -90,7 +94,7 @@ private struct PageOverlay {
 }
 
 extension MacControls {
-    func overlayTarget(_ description: String, in window: WindowIdentity) throws -> (button: AXUIElement, label: ControlLabel, viewport: CGRect) {
+    func overlayTarget(_ description: String, in window: WindowIdentity, policy: CookiePolicy = .current) throws -> (button: AXUIElement, label: ControlLabel, viewport: CGRect) {
         let state = try scan(in: window, useCache: false, overlaysOnly: true)
         let request = try Commands.pageOverlay(description, at: window.document.flatMap(URL.init(string:)) ?? state.pageURL)
         guard browser, let page = state.page, let viewport = Node(page)?.frame, !viewport.isEmpty,
@@ -106,6 +110,28 @@ extension MacControls {
                   state.panels[.dialog] == nil || panel.modal, panel.matches(request, viewport: viewport) else { continue }
             choices.append(panel)
         }
+        // Only the user’s cookie-specific instruction and saved preference can
+        // authorize a choice. Generic popup dismissal never grants consent.
+        var selected: CookiePolicy.Choice?
+        if choices.isEmpty, request.contains("cookie"), policy != .ask {
+            var options = [(PageOverlay, CookiePolicy.Choice)]()
+            for (label, element) in state.targets {
+                try Task.checkCancellation()
+                guard let option = CookiePolicy.Choice(label.name),
+                      PageOverlay.matchesButton(label, element: element, cookie: option),
+                      let panel = PageOverlay.find(element, label: label, page: page, viewport: viewport),
+                      state.panels[.dialog] == nil || panel.modal,
+                      panel.matches(request, viewport: viewport, requireCookieText: true) else { continue }
+                guard options.first.map({ $0.0.panel == panel.panel }) ?? true else {
+                    throw ControlError("Several cookie banners are visible. Say top or bottom.")
+                }
+                options.append((panel, option))
+            }
+            if let index = try policy.select(options.map { $0.1 }) {
+                selected = options[index].1
+                choices = [options[index].0]
+            }
+        }
         // A large obstruction wins over narrow notices. Comparable panels
         // still require a location or topic instead of guessing by tree order.
         let area = viewport.width * viewport.height
@@ -117,23 +143,40 @@ extension MacControls {
             if request.contains("cookie") || state.targets.contains(where: {
                 $0.label.onPage && $0.label.name.lowercased().contains(#/\b(?:accept all|reject all|manage cookies|cookie settings)\b/#)
             }) {
-                throw ControlError("I can’t find a separate close button. Which cookie option do you want?")
+                throw ControlError("No separate close button. Name a cookie option or set Cookie banners in Sally → Approvals.")
             }
             throw ControlError("I couldn’t find a safe close or dismiss button on that banner. Point to the control you want.")
         }
         guard choices.allSatisfy({ $0.panel == choice.panel }) else {
             throw ControlError("Several banners are open. Say “the bottom banner” or name the prompt.")
         }
-        guard PageOverlay.matchesButton(choice.label, element: choice.button),
+        guard PageOverlay.matchesButton(choice.label, element: choice.button, cookie: selected),
               PageOverlay.find(choice.button, label: choice.label, page: page, viewport: viewport)?.panel == choice.panel else {
             throw ControlError("The banner moved or is covered. Try again.")
         }
         return (choice.button, choice.label, viewport)
     }
 
-    func dismissOverlay(_ request: String) throws {
+    func dismissOverlay(_ request: String, policy: CookiePolicy = .current) async throws {
         let window = try windowIdentity()
-        let choice = try overlayTarget(request, in: window)
+        let choice = try overlayTarget(request, in: window, policy: policy)
+        if let option = CookiePolicy.Choice(choice.label.name) {
+            // Chrome can flatten a button into one AX node and omit its printed caption.
+            guard CGPreflightScreenCaptureAccess(), let frame = choice.label.frame,
+                  frame.width <= 1000, frame.height <= 180,
+                  let image = try? await SCScreenshotManager.captureImage(in: frame) else {
+                throw ControlError("I couldn’t read the cookie button. Check Screen Recording in Sally’s setup.")
+            }
+            let read = VNRecognizeTextRequest()
+            read.recognitionLevel = .accurate
+            read.usesLanguageCorrection = false
+            try VNImageRequestHandler(cgImage: image).perform([read])
+            let caption = (read.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
+            guard CookiePolicy.Choice(caption) == option else {
+                throw ControlError("I couldn’t verify the visible cookie option. Choose it manually.")
+            }
+            try Task.checkCancellation()
+        }
         let viewport = choice.viewport
         try pressPageButton(choice.button, label: choice.label, in: window)
         guard try awaitChange(timeout: 0.7, {
