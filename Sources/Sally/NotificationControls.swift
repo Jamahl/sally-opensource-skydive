@@ -119,12 +119,9 @@ enum PromptCancel {
 
     private static let protected = SallyError("macOS may protect this prompt. Click Cancel directly if it’s visible.")
 
-    static func handles(_ action: Action, input: String) -> Bool {
+    static func handles(_ action: Action) -> Bool {
         switch action {
-        case .cancelPrompt: return true
-        case .dismissNotification(_, nil):
-            return input.contains(#/(?i)\b(?:notification|notifcation|alert)\b/#)
-                && !input.contains(#/(?i)\b(?:right|corner)\b/#)
+        case .cancelPrompt, .dismissNotification(_, nil, false): return true
         default: return false
         }
     }
@@ -135,7 +132,10 @@ enum PromptCancel {
         let implicit: Bool
         switch action {
         case .cancelPrompt(let name): query = name; implicit = false
-        case .dismissNotification(let name, nil): query = name; implicit = true
+        case .dismissNotification(let name, nil, false): query = name; implicit = true
+        case .dismissNotification(let name, let id, _):
+            guard onlyOwner == nil else { throw protected }
+            return try await NotificationControls().dismiss(name, id: id)
         default: throw protected
         }
         // PID-scoped checks may never dismiss a real banner.
@@ -174,32 +174,40 @@ enum PromptCancel {
     private static func find(_ query: String, alertsOnly: Bool, onlyOwner: pid_t?) throws -> Match? {
         guard let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
             kCGNullWindowID) as? [[String: Any]] else { throw protected }
-        var seen = Set<pid_t>()
+        // An authentication agent can expose a dialog through Accessibility
+        // without a corresponding capturable window. Still require a live hit test.
+        let services = ["com.apple.LocalAuthentication.UIAgent", "com.apple.CoreAuthUI", "com.apple.SecurityAgent"]
+        let agents = Set(services.flatMap { NSRunningApplication.runningApplications(withBundleIdentifier: $0) }
+            .map(\.processIdentifier))
+        var owners = agents
         var matches = [Match]()
         let deadline = ContinuousClock.now + .milliseconds(850)
         for window in windows {
             try Task.checkCancellation()
             guard let pid = window[kCGWindowOwnerPID as String] as? pid_t, pid != getpid(),
-                  onlyOwner == nil || pid == onlyOwner,
                   let bounds = window[kCGWindowBounds as String] as? NSDictionary,
                   let frame = CGRect(dictionaryRepresentation: bounds), frame.width > 90, frame.height > 55,
-                  (window[kCGWindowAlpha as String] as? Double ?? 1) > 0,
-                  seen.insert(pid).inserted else { continue }
+                  (window[kCGWindowAlpha as String] as? Double ?? 1) > 0 else { continue }
+            owners.insert(pid)
+        }
+        for pid in owners where onlyOwner == nil || pid == onlyOwner {
+            try Task.checkCancellation()
             guard ContinuousClock.now < deadline else { throw SallyError("Couldn’t verify every visible prompt. Try again.") }
             let app = AXUIElementCreateApplication(pid)
             AXUIElementSetMessagingTimeout(app, 0.08)
             var roots = app.read("AXWindows") as? [AXUIElement] ?? []
             if let focused = asElement(app.read("AXFocusedWindow")), !roots.contains(focused) { roots.append(focused) }
-            let service = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier ?? ""
-            let systemPrompt = ["com.apple.coreauthui", "com.apple.securityagent",
-                                "com.apple.localauthentication.uiagent"].contains(service.lowercased())
+            let systemPrompt = agents.contains(pid)
+            if systemPrompt, let main = asElement(app.read("AXMainWindow")), !roots.contains(main) {
+                roots.append(main)
+            }
             for root in roots {
                 // Avoid fetching children and web metadata for ordinary app windows.
                 let subrole = root.read("AXSubrole") as? String ?? ""
                 let alert = ["AXSystemDialog", "AXAlert"].contains(subrole) || systemPrompt
                     || (subrole == "AXDialog" && root.read("AXModal") as? Bool == true)
                 if alertsOnly && !alert { continue }
-                var dialogs = alertsOnly ? [] : (root.read("AXSheets") as? [AXUIElement] ?? [])
+                var dialogs = alertsOnly && !systemPrompt ? [] : (root.read("AXSheets") as? [AXUIElement] ?? [])
                 if alert || subrole == "AXDialog" || root.read("AXRole") as? String == "AXSheet"
                     || root.read("AXModal") as? Bool == true || root.read("AXCancelButton") != nil {
                     dialogs.append(root)
@@ -218,7 +226,7 @@ enum PromptCancel {
     private static func identifies(_ query: String, dialog: AXUIElement, owner: pid_t) -> Bool {
         if query.isEmpty { return true }
         func equal(_ name: String?) -> Bool {
-            name?.trimmingCharacters(in: .whitespacesAndNewlines).localizedCaseInsensitiveCompare(query) == .orderedSame
+            VisibleBanner.sameName(query, name ?? "")
         }
         if equal(NSRunningApplication(processIdentifier: owner)?.localizedName)
             || equal(dialog.read("AXTitle") as? String) { return true }
@@ -226,7 +234,8 @@ enum PromptCancel {
         for _ in 0..<64 {
             guard let item = pending.popLast() else { break }
             guard let node = Node(item), node.allowed else { continue }
-            if node.rawRole == "AXStaticText", equal(item.read("AXValue") as? String) { return true }
+            if node.rawRole == "AXStaticText",
+               equal(item.read("AXValue") as? String) || equal(item.read("AXTitle") as? String) { return true }
             if ["AXWindow", "AXSheet", "AXGroup", "AXScrollArea"].contains(node.rawRole) {
                 pending.append(contentsOf: node.children)
             }

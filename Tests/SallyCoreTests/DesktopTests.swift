@@ -98,12 +98,22 @@ import SallyCore
         #expect(Commands.parse("type into the input box close that notification") == [.input(field: nil, value: "close that notification")])
     }
 
+    @Test func namedAlertScope() {
+        #expect(Commands.parseSpeech("close that Antigravity notification") == [.dismissNotification("antigravity")])
+        #expect(Commands.parseSpeech("close that anti gravity notification") == [.dismissNotification("anti gravity")])
+        #expect(Commands.parseSpeech("close that Antigravity notification in the top right corner") ==
+                [.dismissNotification("antigravity", bannerOnly: true)])
+        #expect(VisibleBanner.sameName("anti gravity", "Antigravity"))
+        #expect(!VisibleBanner.sameName("anti gravity", "Antigravity is installing an update"))
+        #expect(!VisibleBanner.sameName("gravity", "Antigravity"))
+    }
+
     @Test func pageOverlays() {
         #expect(Commands.parseSpeech("Can you get rid of that banner?") == [.dismissOverlay("banner")])
         #expect(Commands.parseSpeech("dismiss the donation pop up") == [.dismissOverlay("donation popup")])
         #expect(Commands.parseSpeech("close that cookie consent banner") == [.dismissOverlay("cookie consent banner")])
         #expect(Commands.parseSpeech("hide the banner at the bottom of the page") == [.dismissOverlay("banner at the bottom of the page")])
-        #expect(Commands.parseSpeech("close the Settings banner") == [.dismissNotification("settings")])
+        #expect(Commands.parseSpeech("close the Settings banner") == [.dismissNotification("settings", bannerOnly: true)])
         #expect(Commands.parse("type get rid of that banner") == [.type("get rid of that banner")])
         #expect(Commands.parse("get rid of that banner then scroll down") == [.dismissOverlay("banner"), .scroll("down")])
         #expect(!ActionPolicy.needsReview([.dismissOverlay("banner")], planned: false))

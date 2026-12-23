@@ -357,7 +357,7 @@ private extension Action {
             } else { direct = parsed }
         }
         if workflow == nil, direct?.count == 1, let action = direct?.first,
-           PromptCancel.handles(action, input: input) {
+           PromptCancel.handles(action) {
             prepareForInput()
             grid.hide()
             phase = .busy("Checking visible alerts", Commands.describe(action))
@@ -691,9 +691,9 @@ private extension Action {
                 target = try await target.newWindow(in: nil)
             case .desktop(let task):
                 target = try await target.desktop(task)
-            case .dismissNotification(let query, let id):
-                phase = .busy("Notification Center", Commands.describe(action))
-                dismissed = try await NotificationControls().dismiss(query, id: id)
+            case .dismissNotification:
+                phase = .busy("Checking visible alerts", Commands.describe(action))
+                dismissed = try await PromptCancel.resolve(action)
             case .readNotification(let query):
                 let banner = try await NotificationControls().read(query)
                 try showBanner(banner, target: target)
@@ -875,7 +875,7 @@ private extension Action {
         }
         let elapsed = (ContinuousClock.now - start).formatted(.units(allowed: [.milliseconds]))
         if let dismissed, actions.count == 1 {
-            show("Notification Center · " + elapsed, dismissed, duration: 1.8)
+            show("Dismissed · " + elapsed, dismissed, duration: 1.8)
             return
         }
         if actions.count == 1, case .editAddress(let edit) = actions[0] {

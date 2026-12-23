@@ -10,7 +10,7 @@ import SallyCore
             app.setActivationPolicy(.accessory)
             app.finishLaunching()
             let alert = NSAlert()
-            alert.messageText = "Devin"
+            alert.messageText = CommandLine.arguments[1]
             alert.informativeText = "Checking Cancel on a temporary local dialog."
             alert.addButton(withTitle: "Continue")
             alert.addButton(withTitle: "Cancel")
@@ -19,8 +19,10 @@ import SallyCore
             alert.window.orderFrontRegardless()
             exit(alert.runModal() == .alertSecondButtonReturn ? 0 : 1)
         }
-        for phrase in ["press cancel on the screen", "clear that notification", "clear the Devin notification",
+        for phrase in ["close that Antigravity notification", "close that anti gravity notification",
+                       "press cancel on the screen", "clear that notification", "clear the Devin notification",
                        "press cancel on that notification", "press cancel on that notifcation"] {
+            print("Testing", phrase)
             try await check(phrase)
         }
     }
@@ -28,12 +30,12 @@ import SallyCore
     @MainActor static func check(_ phrase: String) async throws {
         let child = Process()
         child.executableURL = Bundle.main.executableURL
-        child.arguments = ["--alert"]
+        child.arguments = [phrase.contains("gravity") ? "Antigravity" : "Devin", "--alert"]
         try child.run()
         defer { if child.isRunning { child.terminate() } }
         try await Task.sleep(for: .seconds(1))
         guard child.isRunning, let actions = Commands.parseSpeech(phrase), actions.count == 1,
-              let action = actions.first, PromptCancel.handles(action, input: phrase)
+              let action = actions.first, PromptCancel.handles(action)
         else { throw SallyError("Fixture or parser unavailable.") }
         if phrase.contains("Devin") {
             do {

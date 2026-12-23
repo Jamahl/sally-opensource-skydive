@@ -27,7 +27,9 @@ extension Commands {
               match.2 == nil || match.3 == nil else { return nil }
         let query = String(match.2 ?? match.3 ?? "")
         guard !query.contains(#/\b(?:all|except|but|and|never|don't|cancel)\b/#) else { return nil }
-        return match.1 == "read" ? .readNotification(query) : .dismissNotification(query)
+        if match.1 == "read" { return .readNotification(query) }
+        let bannerOnly = text.contains(#/\bbanner\b|\b(?:upper|top)[ -]right\b/#)
+        return .dismissNotification(query, bannerOnly: bannerOnly)
     }
 
     private static func isPageBanner(_ text: String) -> Bool {
@@ -60,6 +62,12 @@ public struct VisibleBanner: Equatable, Sendable {
         text.lowercased().split { !$0.isLetter && !$0.isNumber }.joined(separator: " ")
     }
 
+    // A recognizer can split app names into words. Compare whole names only.
+    public static func sameName(_ query: String, _ label: String) -> Bool {
+        let name = words(query).replacingOccurrences(of: " ", with: "")
+        return !name.isEmpty && name == words(label).replacingOccurrences(of: " ", with: "")
+    }
+
     public func matches(_ query: String) -> Bool {
         let name = Self.words(query)
         guard !name.isEmpty || query.isEmpty else { return false }
@@ -73,7 +81,9 @@ public struct VisibleBanner: Equatable, Sendable {
         }
         if ["software update", "macos update", "update"].contains(name), update,
            settings.contains(app) || ["", "system", "macos", "macos update"].contains(app) { return true }
-        return [app, heading].contains { (" " + $0 + " ").contains(" " + name + " ") }
+        return [app, heading].contains {
+            (" " + $0 + " ").contains(" " + name + " ") || Self.sameName(name, $0)
+        }
     }
 
     public static func select(_ query: String, from banners: [Self]) throws -> Self {

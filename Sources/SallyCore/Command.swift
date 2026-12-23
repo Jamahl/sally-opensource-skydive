@@ -43,7 +43,7 @@ public enum Action: Equatable, Sendable {
     case chromeTab(String, Int? = nil)
     case input(field: String?, value: String?)
     case cursorInfo, cursorLink
-    case dismissNotification(String, id: String? = nil), readNotification(String), describeDisplay(String)
+    case dismissNotification(String, id: String? = nil, bannerOnly: Bool = false), readNotification(String), describeDisplay(String)
     case cancelPrompt(String)
     case dismissOverlay(String)
     case personal(ProfileKey, field: String?), playback(playing: Bool)
@@ -102,7 +102,7 @@ public enum Commands {
         case .history(let forward): return forward ? "Go forward" : "Go back"
         case .cursorInfo: return "Identify the control under the cursor"
         case .dismissOverlay(let name): return "Dismiss the " + name
-        case .dismissNotification(let query, let id):
+        case .dismissNotification(let query, let id, _):
             if id != nil { return "Dismiss the notification just read" }
             return query.isEmpty ? "Dismiss the visible notification" : "Dismiss the \(query) notification"
         case .readNotification(let query): return query.isEmpty ? "Read the visible notification" : "Read the \(query) notification"
