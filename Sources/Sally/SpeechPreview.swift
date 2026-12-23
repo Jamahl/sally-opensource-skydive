@@ -10,13 +10,19 @@ import SallyCore
     private var discovery: Task<Void, Never>?
     private var planning: Bool?
     private var owner: pid_t?
+    private var lastIdleScan: ContinuousClock.Instant?
 
-    // Driven by Session's existing one-second heartbeat. Do not overlap scans
+    // Driven by Session's existing listening heartbeat. Do not overlap scans
     // or collect planning excerpts while idle. Drop unfinished background trees.
-    func prime(_ target: Target?) {
+    func prime(_ target: Target?, revision: ScreenRevision) {
         guard phrase.isEmpty else { return }
         guard let target else { clear(); return }
         if owner != target.pid { clear() }
+        // Avoid running a failed 80 ms probe on every video frame or complex page.
+        if snapshot == nil, let lastIdleScan, ContinuousClock.now - lastIdleScan < .milliseconds(950) { return }
+        if let snapshot, !revision.predatesCurrentView(snapshot.created),
+           ContinuousClock.now - snapshot.created < .milliseconds(850) { return }
+        lastIdleScan = .now
         discover(target, forPlanner: false, idle: true)
     }
     private(set) var snapshot: ControlSnapshot?
@@ -31,7 +37,7 @@ import SallyCore
         phrase = text
         guard text.utf8.count <= 256 else { clear(); return }
         // Start accessibility requests in parallel with parsing the partial.
-        if planning == nil, text.contains(#/(?i)^(?:(?:can|could|would) you )?(?:please )?(?:click|tap|focus|fill|enter|type|the one)\b/#) {
+        if planning == nil, text.contains(#/(?i)^(?:(?:can|could|would) you )?(?:please )?(?:click|tap|focus|fill|enter|type|the one|open|go to|show|bring up|pull up|take me to)\b/#) {
             discover(target, forPlanner: false)
         }
         if text.contains(#/(?i)^(?:(?:can|could|would) you )?(?:please )?(?:click|tap)\b/#) {
@@ -42,7 +48,7 @@ import SallyCore
             guard !Task.isCancelled else { return }
             parsed = actions
             switch actions?.first {
-            case .fill, .focus, .click, .input, .personal:
+            case .fill, .focus, .click, .input, .personal, .launch:
                 discover(target, forPlanner: false)
             case nil:
                 if model.ready, var request = GoalRequest.quickIntent(text, app: target.name) {
@@ -76,13 +82,15 @@ import SallyCore
     // freshness, window identity and the live element again before use.
     private func discover(_ target: Target, forPlanner next: Bool?, idle: Bool = false) {
         owner = target.pid
+        // A changing partial can invalidate a prediction without invalidating the window.
+        guard let next else { return }
         if next != planning {
             discovery?.cancel()
             discovery = nil
             snapshot = nil
             planning = next
         }
-        guard let next, discovery == nil else { return }
+        guard discovery == nil else { return }
         if let snapshot, ContinuousClock.now - snapshot.created < .milliseconds(next ? 250 : 500) { return }
         discovery = Task(priority: idle ? .utility : .userInitiated) {
             let state = try? await Self.read(target, planning: next, idle: idle)
@@ -112,8 +120,8 @@ import SallyCore
 
     func actions(for final: String) -> [Action]? { final == phrase ? parsed : nil }
 
-    func takePrediction(for final: String) -> Task<Action?, Never>? {
-        guard final == phrase else { return nil }
+    func takePrediction(for final: String, target: Target?) -> Task<Action?, Never>? {
+        guard let target, owner == target.pid, final == phrase else { return nil }
         defer { prediction = nil }
         return prediction
     }
@@ -130,5 +138,6 @@ import SallyCore
         snapshot = nil
         planning = nil
         owner = nil
+        lastIdleScan = nil
     }
 }

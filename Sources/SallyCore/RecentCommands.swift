@@ -122,8 +122,12 @@ public struct RecentCommands: Sendable {
         if bundleID == MusicPlayer.spotify.bundle, let playlist = Commands.playlistFollowUp(line) {
             return playlist
         }
-        guard !turns.isEmpty, input.utf8.count <= 100 else { return nil }
+        guard input.utf8.count <= 100 else { return nil }
         let playback = line.wholeMatch(of: #/(play|resume|pause|unpause)(?: (?:it|that|the music))?(?: again)?/#)
+        if let playback, let player = [MusicPlayer.spotify, .music].first(where: { $0.bundle == bundleID }) {
+            return .desktop(.player(player, playing: playback.1 != "pause"))
+        }
+        guard !turns.isEmpty else { return nil }
         let paragraph = line.wholeMatch(of: #/(?:(highlight|select|copy) )?(?:the )?(next|previous|following) (?:one|paragraph)(?: too)?/#)
         let site = Commands.additionalSite(input, continuing: true)
         guard playback != nil || paragraph != nil || site != nil else { return nil }

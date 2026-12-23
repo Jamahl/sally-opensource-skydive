@@ -9,6 +9,7 @@ struct Target {
     let identity: WindowIdentity?
     var cached: ControlSnapshot?
     var clickReply: ClickChoices.Reply?
+    private var inferred: ClickAnchor?
 
     init(_ app: NSRunningApplication, identity: WindowIdentity? = nil) {
         pid = app.processIdentifier
@@ -48,6 +49,7 @@ struct Target {
         var target = Target(app, identity: try controls.windowIdentity())
         target.cached = cached
         target.clickReply = clickReply
+        target.inferred = inferred
         return target
     }
 
@@ -196,7 +198,19 @@ struct Target {
     }
 
     func click(_ name: String, after previous: ClickAnchor?) async throws -> ClickAnchor {
-        try controls.click(name, reply: clickReply, after: previous) { try Self.validateClick($0, requested: name) }
+        if let inferred {
+            guard inferred.window == identity, inferred.label.name == name,
+                  inferred.expires > .now, Target.foreground?.processIdentifier == pid else {
+                throw SallyError("The window changed. Name the control again.")
+            }
+            var label = inferred.label
+            label.web?.url = inferred.link
+            try controls.clickVisible((label, inferred.element), inside: .infinite, window: inferred.window) {
+                try Self.validateClick($0, requested: name)
+            }
+            return inferred
+        }
+        return try controls.click(name, reply: clickReply, after: previous) { try Self.validateClick($0, requested: name) }
     }
 
     func performLink(_ effect: LinkEffect, position: Int, order: LinkOrder, section: String?) async throws -> URL {
@@ -463,5 +477,37 @@ extension Target {
     func editingField() async -> Bool {
         do { try controls.checkTypingTarget(); return true }
         catch { return false }
+    }
+}
+
+extension Target {
+    /// Resolve off the UI thread. A cold miss should cost only a short AX probe.
+    func resolve(_ intent: ScreenIntent, prepared: ControlSnapshot?) async throws -> (Target, Action)? {
+        if intent.explicitClick && prepared == nil { return nil }
+        guard AXIsProcessTrusted(), let locked = try? await locked(), let window = locked.identity else { return nil }
+        if let prepared, prepared.window != window { throw SallyError("The active window changed. Name the control again.") }
+        let state: ControlSnapshot
+        if let prepared, !prepared.forPlanning, prepared.complete,
+           ContinuousClock.now - prepared.created < .milliseconds(900) {
+            state = prepared
+        } else {
+            guard !intent.explicitClick, let fresh = try? locked.controls.scan(in: window, useCache: false, budget: 0.09),
+                  fresh.complete else { return nil }
+            state = fresh
+        }
+        try Task.checkCancellation()
+        guard state.panels.isEmpty else { return nil }
+        let labels = state.targets.map(\.label)
+        let items = labels.compactMap { label -> ScreenIntent.Item? in
+            guard let frame = label.frame, !frame.isEmpty else { return nil }
+            return .init(label.name, role: label.role, aliases: label.aliases)
+        }
+        guard let name = try intent.match(items), SpatialClick(name) == nil, AuthorLookup(name) == nil,
+              !ClickRequest(name).scoped,
+              let i = try? ControlLabel.index(of: name, among: labels, fieldOnly: false),
+              labels[i].name == name else { return nil }
+        var target = locked
+        target.inferred = ClickAnchor(labels[i], state.targets[i].element, in: state)
+        return (target, .click(name))
     }
 }

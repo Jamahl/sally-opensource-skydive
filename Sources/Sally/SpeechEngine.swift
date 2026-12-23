@@ -166,7 +166,7 @@ final class SpeechEngine {
         }
         self.analyzer = analyzer
         self.continuation = continuation
-        let pause = SpeechEndpoint()
+        let pause = SpeechEndpoint(vocabulary: vocabulary)
         recognition = Task { [weak self] in
             do {
                 for try await result in transcriber.results {
@@ -276,17 +276,28 @@ final class SpeechEndpoint: Sendable {
     /// When the speaker was last heard. Used only to measure delay.
     var lastVoice: ContinuousClock.Instant? { detector.withLock { $0.lastVoice } }
 
+    private let launches: Set<String>
+
+    init(vocabulary: [String] = []) {
+        let names = vocabulary.map { $0.lowercased() }.filter {
+            $0.wholeMatch(of: #/[\p{L}\p{N}][\p{L}\p{N} ]{2,39}/#) != nil
+        }
+        // A partial app name may still grow into a longer installed name.
+        let prefixes = Set(names.flatMap { name in name.indices.filter { name[$0] == " " }.map { String(name[..<$0]) } })
+        launches = Set(names).subtracting(prefixes)
+    }
+
     func update(partial: String?) {
-        let delay = partial.map(Self.delay) ?? 0.32
+        let delay = partial.map(delay) ?? 0.32
         detector.withLock { $0.threshold = delay }
     }
 
-    private static func delay(for partial: String) -> Double {
+    func delay(for partial: String) -> Double {
         let text = partial.lowercased().trimmingCharacters(in: .punctuationCharacters)
-        if shortCommands.contains(text) { return 0.16 }
+        if Self.shortCommands.contains(text) { return 0.16 }
         if ["paste", "enter", "google"].contains(text) { return 0.44 }
         // Queries and typed text have no natural end. A pause mid-phrase must not run half of it.
-        if text.contains(openEnded) || text.contains(midPhrase) { return 0.65 }
+        if text.contains(Self.openEnded) || text.contains(Self.midPhrase) { return 0.65 }
         // The recognizer often withholds the last word of navigation commands until finalization.
         switch text {
         case "open a new", "open new", "scroll", "next", "previous": return 0.28
@@ -305,6 +316,7 @@ final class SpeechEndpoint: Sendable {
         if let last = words.last, ["send", "submit", "delete", "buy", "pay", "publish"].contains(last) {
             return 0.44
         }
+        if text.hasPrefix("open "), launches.contains(String(text.dropFirst(5))) { return 0.23 }
         return 0.32
     }
 

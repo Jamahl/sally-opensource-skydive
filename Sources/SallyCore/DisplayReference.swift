@@ -19,6 +19,8 @@ extension Commands {
     static func displayActions(_ phrase: String, parseOne: (String) -> [Action]?) -> [Action]? {
         guard phrase.utf8.count <= 256 else { return nil }
         if phrase.wholeMatch(of: #/(?i)(?:where is |where['’]s |which (?:screen|display|monitor) is )[\w .'-]+[?]?/#) != nil {
+            // Pointer questions belong to the cursor inspector in the single-action parser.
+            if phrase.wholeMatch(of: #/(?i)where is (?:my |the )?(?:cursor|pointer|mouse)[?]?/#) != nil { return nil }
             return [.describeDisplay(phrase)]
         }
         guard phrase.contains(#/(?i)\b(?:monitor|display|screen)\b/#) else { return nil }

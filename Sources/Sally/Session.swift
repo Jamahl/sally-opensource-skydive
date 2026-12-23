@@ -194,13 +194,13 @@ private extension Action {
                 lastSignal = .now
                 signalCheck = Task { [weak self] in
                     while !Task.isCancelled {
-                        do { try await Task.sleep(for: .seconds(1)) } catch { return }
+                        do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
                         guard let self, self.listening else { return }
                         let active = self.currentTarget()
                         self.preparePage(active)
                         if self.model.screen.isLive, self.work == nil, self.phase == .listening,
                            self.dictation == nil, self.pending == nil, !self.preparingDictation {
-                            self.preview.prime(active)
+                            self.preview.prime(active, revision: self.model.screen.revision)
                         }
                         let quiet = ContinuousClock.now - self.lastSignal > .seconds(6)
                         if self.quietInput != quiet { self.quietInput = quiet }
@@ -273,7 +273,7 @@ private extension Action {
     func handleTyped(_ text: String) {
         let target = typedTarget
         prepareForInput()
-        handleCommand(text, target: target)
+        handleCommand(text, target: target, typed: true)
     }
 
     func handleOverride() {
@@ -309,7 +309,7 @@ private extension Action {
         }
     }
 
-    private func handleCommand(_ text: String, target: Target? = nil, heard: ContinuousClock.Instant? = nil) {
+    private func handleCommand(_ text: String, target: Target? = nil, heard: ContinuousClock.Instant? = nil, typed: Bool = false) {
         let received = ContinuousClock.now
         partial = ""
         let raw = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -343,6 +343,7 @@ private extension Action {
         choices = nil
         var reply: ClickChoices.Reply?
         let direct: [Action]?
+        var intent: ScreenIntent?
         let workflow = VoiceWorkflow.match(input)
         if let question, workflow == nil {
             do { reply = try question.items.answer(input) }
@@ -371,39 +372,27 @@ private extension Action {
             }
             direct = [.dismissNotification("", id: previous.id)]
         } else {
-            let base = listening ? (preview.actions(for: input) ?? Commands.parseSpeech(input)) : Commands.parse(input)
-            let parsed: [Action]?
-            switch base?.first {
-            case .telegramDraft, .desktop(.spotifyPlaylist), .desktop(.player): parsed = base
-            default:
-                parsed = Commands.namedWindow(input, apps: {
-                    (try? WindowFocus.visible().map(\.app)) ?? []
-                }) ?? base
-            }
-            // A generic selection parse can mistake structural instructions for literal text.
-            if model.ready, let parsed, parsed.count == 1, case .selectText(let text) = parsed.first,
-               text.contains(#/(?i)\bparagraph\b/#), TextSpan(text) == nil, !text.contains(#/["“”]/#) {
-                direct = nil
-            } else {
-                do {
-                    let current = target ?? spokenTarget ?? currentTarget()
-                    if let current, (work == nil || reasoning), pending == nil,
-                       let followUp = try recent.followUp(input, pid: current.pid,
-                           bundleID: NSRunningApplication(processIdentifier: current.pid)?.bundleIdentifier, window: {
-                           guard let owner = NSRunningApplication(processIdentifier: current.pid),
-                                 let identity = try? MacControls(pid: current.pid).windowIdentity() else { return nil }
-                           contextTarget = Target(owner, identity: identity)
-                           return identity.contextKey
-                       }), current.pid == currentTarget()?.pid {
-                        direct = [followUp]
-                    } else {
-                        direct = try SpokenApp.bind(parsed, input: input, spoken: listening, names: Launcher.appNames)
-                    }
-                } catch {
-                    prepareForInput()
-                    show("Needs input", error.localizedDescription, error: true)
-                    return
-                }
+            do {
+                let spoken = listening && !typed
+                let base = spoken ? (preview.actions(for: input) ?? Commands.parseSpeech(input)) : Commands.parse(input)
+                let current = target ?? spokenTarget ?? currentTarget()
+                let owner = current.flatMap { NSRunningApplication(processIdentifier: $0.pid) }
+                let contextual = (work == nil || reasoning) && pending == nil &&
+                    (target == nil && spokenTarget == nil || current?.pid == currentTarget()?.pid)
+                let result = try CommandResolution(input, parsed: base, spoken: spoken, plannerReady: model.ready,
+                    recent: recent, pid: contextual ? owner?.processIdentifier : nil, bundleID: owner?.bundleIdentifier,
+                    window: {
+                        guard let owner, let identity = try? MacControls(pid: owner.processIdentifier).windowIdentity() else { return nil }
+                        contextTarget = Target(owner, identity: identity)
+                        return identity.contextKey
+                    }, visibleApps: { (try? WindowFocus.visible().map(\.app)) ?? [] }, installedApps: Launcher.appNames,
+                    supportsSpan: { TextSpan($0) != nil })
+                direct = result.actions
+                intent = result.screen
+            } catch {
+                prepareForInput()
+                show("Needs input", error.localizedDescription, error: true)
+                return
             }
         }
         if workflow == nil, direct?.count == 1, let action = direct?.first,
@@ -456,11 +445,11 @@ private extension Action {
         default: false
         }
         if !rechecked, let snapshot = state, model.screen.revision.predatesCurrentView(snapshot.created) { state = nil }
-        let prediction = direct == nil ? preview.takePrediction(for: input) : nil
+        let prediction = direct == nil ? preview.takePrediction(for: input, target: started) : nil
         clearCurrent()
         timing = CommandTimer(heard: heard, start: received)
         timing?.prepared = state != nil
-        if let direct { timing?.decide(workflow == nil ? .direct : .workflow, direct) }
+        if intent == nil, let direct { timing?.decide(workflow == nil ? .direct : .workflow, direct) }
         if direct == nil, input.wholeMatch(of: #/(?i)(?:(?:can|could|would) you )?(?:please )?search(?: the web| online)? for[.!?]?/#) != nil {
             prediction?.cancel()
             show("Search", "Include the search terms, like “search for local AI”.", error: true)
@@ -497,6 +486,17 @@ private extension Action {
             defer { prediction?.cancel() }
             do {
                 try Task.checkCancellation()
+                if let intent, let started, started.pid == active.pid {
+                    if let (locked, action) = try await started.resolve(intent, prepared: state) {
+                        try await check(locked)
+                        prediction?.cancel()
+                        timing?.decide(.direct, [action])
+                        try await execute([action], from: locked)
+                        return
+                    }
+                    try Task.checkCancellation()
+                }
+                if intent != nil, let direct { timing?.decide(.direct, direct) }
                 switch direct?.first {
                 case .fill, .focus, .click, .input, .personal, nil: active.cached = state
                 default: break

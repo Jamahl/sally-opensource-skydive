@@ -647,7 +647,7 @@ struct MacControls {
         try clickVisible(target, inside: cell, window: state.window, validate: validate)
     }
 
-    private func clickVisible(_ target: (label: ControlLabel, element: AXUIElement), inside cell: CGRect,
+    func clickVisible(_ target: (label: ControlLabel, element: AXUIElement), inside cell: CGRect,
                               window: WindowIdentity, validate: (ControlLabel) throws -> Void) throws {
         guard let frame = target.label.frame else { throw ControlError("That target has no visible position.") }
         let area = frame.intersection(cell)
