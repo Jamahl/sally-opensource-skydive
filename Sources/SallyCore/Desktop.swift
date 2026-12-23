@@ -29,10 +29,17 @@ public enum Layout: String, CaseIterable, Sendable {
     }
 }
 
+public enum MusicPlayer: String, Sendable {
+    case spotify = "Spotify", music = "Music"
+    public var bundle: String { self == .spotify ? "com.spotify.client" : "com.apple.Music" }
+}
+
 public enum DesktopTask: Equatable, Sendable {
     case gesture(Gesture, String, String?)
     case arrange(Layout)
     case file(FileRequest)
+    case player(MusicPlayer, playing: Bool)
+    case browserWindow(String)
 
     public var description: String {
         switch self {
@@ -40,10 +47,18 @@ public enum DesktopTask: Equatable, Sendable {
             kind.label + " " + source + (destination.map { " to " + $0 } ?? "")
         case .arrange(let layout): "Arrange current window · " + layout.rawValue
         case .file(let task): task.description
+        case .player(let app, let playing): (playing ? "Play " : "Pause ") + app.rawValue
+        case .browserWindow(let app): "New " + app + " window on the focused display"
         }
     }
 
     static func parse(_ text: String) -> Self? {
+        if let match = text.wholeMatch(of: #/(?i)(play|pause|resume|unpause)(?: (?:the |my )?(?:music|audio|playback|song|track))? (?:on |in )?(spotify|apple music)(?: playback| music| app)?(?: please)?/#) {
+            return .player(match.2.lowercased() == "spotify" ? .spotify : .music, playing: match.1.lowercased() != "pause")
+        }
+        if let match = text.wholeMatch(of: #/(?i)(?:(?:open(?: up)?|create|make|start|launch|give me) )?(?:a |one )?(?:new|another) ((?:google )?chrome|safari|(?:microsoft )?edge|brave|firefox)(?: browser)?(?: window)?(?: here| (?:on|in) (?:this|the current|the focused) (?:screen|monitor|display|window))?(?: please)?/#) {
+            return .browserWindow(String(match.1))
+        }
         if let request = FileRequest(text) { return .file(request) }
         if let m = text.wholeMatch(of: #/(?i)(?:move|snap|tile|put|position) (?:the |this |my |current )?window (?:to |on )?(?:the )?(left|right|top|bottom|center)(?: half| side)?(?: of (?:the |my )?screen)?/#),
            let layout = Layout(rawValue: m.1.lowercased()) { return .arrange(layout) }

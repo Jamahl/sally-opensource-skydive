@@ -10,9 +10,9 @@ enum Phase: Equatable {
 }
 
 private extension Action {
-    var opensFinder: Bool {
+    var isAppScoped: Bool {
         switch self {
-        case .folder: true
+        case .folder, .desktop(.player), .desktop(.browserWindow): true
         case .launch(let name): name.lowercased() == "finder"
         default: false
         }
@@ -410,13 +410,13 @@ private extension Action {
             show("Notifications", "Name one visible Mac notification, like “dismiss the Settings notification”.", error: true)
             return
         }
-        // Finder-only commands have no source window, even when Sally itself has focus.
+        // App-scoped commands have no source window, even when Sally itself has focus.
         let current = currentTarget()
-        let finderOnly = workflow == nil && direct?.allSatisfy(\.opensFinder) == true
+        let appScoped = workflow == nil && direct?.allSatisfy(\.isAppScoped) == true
         let noWindow = current == nil && direct == nil && model.ready &&
             GoalRequest.quickIntent(input, app: "Sally") != nil
-        guard var active = finderOnly || noWindow ? (current ?? Target(.current)) : started,
-              finderOnly || noWindow || active.pid == current?.pid else {
+        guard var active = appScoped || noWindow ? (current ?? Target(.current)) : started,
+              appScoped || noWindow || active.pid == current?.pid else {
             prediction?.cancel()
             show("Select an app first", "Switch to the app you want to control.", error: true)
             return
@@ -480,7 +480,7 @@ private extension Action {
                 if let proposed {
                     let reviewNeeded = ActionPolicy.needsReview([proposed], planned: true, request: input, app: active.policyName)
                     timing?.decide(.router, [proposed])
-                    if proposed.opensFinder && !reviewNeeded {
+                    if proposed.isAppScoped && !reviewNeeded {
                         try await execute([proposed], from: active)
                         return
                     }
@@ -656,7 +656,7 @@ private extension Action {
                 }
             }
             if index > 0 { target.cached = nil }
-            guard (index == 0 && actions.allSatisfy(\.opensFinder)) || currentTarget()?.pid == target.pid else {
+            guard (index == 0 && actions.allSatisfy(\.isAppScoped)) || currentTarget()?.pid == target.pid else {
                 throw SallyError("Focus changed. Stopped before the next action.")
             }
             // Resolve after any preceding app switch. Native app searches only fill a field.
@@ -675,6 +675,8 @@ private extension Action {
             remember(nil)
             if actions.count > 1 { phase = .busy(target.name, Commands.describe(action)) }
             switch action {
+            case .shortcut("command n") where target.isBrowser && NSScreen.screens.count > 1:
+                target = try await target.newWindow(in: nil)
             case .desktop(let task):
                 target = try await target.desktop(task)
             case .dismissNotification(let query, let id):
@@ -738,7 +740,7 @@ private extension Action {
                         throw SallyError("Couldn’t verify the copied link.")
                     }
                 }
-            case .launch(let name): target = try await Launcher.open(name)
+            case .launch(let name): target = try await Launcher.open(name, from: target)
             case .chromeTab(let query, let number):
                 phase = .busy("Finding an open Chrome tab", query)
                 do {

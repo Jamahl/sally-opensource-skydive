@@ -130,12 +130,16 @@ extension Commands {
         var remaining = phrase
         if phrase.wholeMatch(of: Phrase.startDictation) != nil { return [.input(field: nil, value: nil)] }
         if let match = phrase.wholeMatch(of: Phrase.browserSequence) {
-            return [.launch(String(match.1)), .shortcut(match.2.lowercased() == "tab" ? "command t" : "command n")]
+            if match.2.lowercased() == "window" { return [.desktop(.browserWindow(String(match.1)))] }
+            return [.launch(String(match.1)), .shortcut("command t")]
         }
         if let match = phrase.wholeMatch(of: Phrase.browserAction),
            phrase.lowercased().contains(" ") && !phrase.lowercased().hasPrefix("tab ") {
             let key = Action.shortcut(match.1.lowercased() == "tab" ? "command t" : "command n")
-            if let browser = match.2 { return [.launch(String(browser)), key] }
+            if let browser = match.2 {
+                if key == .shortcut("command n") { return [.desktop(.browserWindow(String(browser)))] }
+                return [.launch(String(browser)), key]
+            }
             return [key]
         }
         var actions = [Action]()

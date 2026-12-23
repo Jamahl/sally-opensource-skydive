@@ -274,7 +274,7 @@ struct AppNotFound: LocalizedError {
         throw SallyError("Couldn’t verify that Finder opened " + (title ?? "a window") + ".")
     }
 
-    static func open(_ name: String) async throws -> Target {
+    static func open(_ name: String, from source: Target? = nil) async throws -> Target {
         if name.lowercased() == "finder" { return try await openFinder() }
         let aliases = ["chrome": "Google Chrome", "edge": "Microsoft Edge", "safari browser": "Safari",
                        "word": "Microsoft Word", "excel": "Microsoft Excel", "powerpoint": "Microsoft PowerPoint",
@@ -313,8 +313,11 @@ struct AppNotFound: LocalizedError {
             throw SallyError("Several apps match “\(wanted)”.")
         }
         try Task.checkCancellation()
+        let display = NSScreen.screens.count > 1 && AXIsProcessTrusted() ? source?.focusedDisplay : nil
         let app = try await workspace.openApplication(at: url, configuration: .init())
-        return try await waitForFocus(app)
+        let target = try await waitForFocus(app)
+        guard let display else { return target }
+        return try await target.openWindow(on: display, launching: true, optional: true)
     }
 
     static func visit(_ link: String, browser: String? = nil) async throws -> Target {

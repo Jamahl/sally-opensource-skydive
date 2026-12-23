@@ -125,7 +125,7 @@ import SallyCore
                 }
                 try await target.execute(move.action)
             case .launch(let name):
-                do { target = try await Launcher.open(name) }
+                do { target = try await Launcher.open(name, from: target) }
                 catch is AppNotFound { return .replan(live.scene, "No app found. Consider a folder or window, or ask.") }
                 evidence = "active app is " + target.name
             case .folder(let folder):

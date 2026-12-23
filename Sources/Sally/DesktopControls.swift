@@ -6,6 +6,11 @@ extension Target {
     @MainActor func desktop(_ task: DesktopTask) async throws -> Target {
         try Task.checkCancellation()
         switch task {
+        case .player(let app, let playing):
+            try app.setPlaying(playing)
+            return self
+        case .browserWindow(let name):
+            return try await newWindow(in: name)
         case .gesture: throw SallyError("Pick a visible control before using the mouse.")
         case .arrange(let layout):
             guard let main = NSScreen.screens.first, let current = try await locked().identity,
@@ -115,5 +120,107 @@ private extension NSScreen {
         screen.origin.y = top - screen.maxY
         let part = screen.intersection(rect)
         return part.isNull ? 0 : part.width * part.height
+    }
+}
+
+private extension MusicPlayer {
+    @MainActor func setPlaying(_ playing: Bool) throws {
+        guard NSRunningApplication.runningApplications(withBundleIdentifier: bundle).contains(where: { !$0.isTerminated }) else {
+            throw SallyError(rawValue + " isn’t open.")
+        }
+        // Only fixed bundle IDs and verbs can enter the script. Never activate or toggle.
+        let verb = playing ? "play" : "pause"
+        let source = """
+        tell application id "\(bundle)"
+            if not running then return false
+            if (player state is playing) is not \(playing) then \(verb)
+            repeat 15 times
+                if (player state is playing) is \(playing) then return true
+                delay 0.04
+            end repeat
+            return false
+        end tell
+        """
+        let name = rawValue
+        try Task.checkCancellation()
+        var error: NSDictionary?
+        let result = NSAppleScript(source: source)?.executeAndReturnError(&error)
+        if error?[NSAppleScript.errorNumber] as? Int == -1743 {
+            throw SallyError("Allow Sally to control " + name + " in Privacy & Security → Automation.")
+        }
+        guard result?.booleanValue == true else { throw SallyError("Couldn’t verify playback in " + name + ".") }
+    }
+}
+
+extension Target {
+    @MainActor var focusedDisplay: NSScreen? {
+        // Capture the source before activation changes NSScreen.main.
+        let top = NSScreen.screens.first?.frame.maxY ?? 0
+        let origin = try? MacControls(pid: pid, expected: identity).windowIdentity()
+        let frame = origin.flatMap { Node($0.element)?.frame }
+        return frame.flatMap { rect in
+            NSScreen.screens.filter { $0.overlap(rect, top: top) > 0 }.max {
+                $0.overlap(rect, top: top) < $1.overlap(rect, top: top)
+            }
+        } ?? NSScreen.main
+    }
+
+    @MainActor func newWindow(in browser: String?) async throws -> Target {
+        let display = focusedDisplay
+        let target: Target
+        let launching: Bool
+        if let browser {
+            let name = browser.lowercased()
+            let aliases = ["chrome": "Google Chrome", "edge": "Microsoft Edge"]
+            let wanted = aliases[name] ?? browser
+            let running = Set(NSWorkspace.shared.runningApplications.map(\.processIdentifier))
+            target = try await Launcher.open(wanted)
+            launching = !running.contains(target.pid)
+        } else {
+            target = self
+            launching = false
+        }
+        return try await target.openWindow(on: display, launching: launching)
+    }
+
+    @MainActor func openWindow(on display: NSScreen?, launching: Bool, optional: Bool = false) async throws -> Target {
+        let target = self
+        let root = AXUIElementCreateApplication(target.pid)
+        AXUIElementSetMessagingTimeout(root, 0.3)
+        var existing = [AXUIElement]()
+        if !launching {
+            guard let windows = root.read("AXWindows") as? [AXUIElement],
+                  root.read("AXFrontmost") as? Bool == true else { throw SallyError("I couldn’t check the browser windows.") }
+            existing = windows
+            try Task.checkCancellation()
+            try await target.execute(.shortcut("command n"))
+        }
+        let controls = MacControls(pid: target.pid)
+        for _ in 0..<(optional ? 10 : 75) {
+            try Task.checkCancellation()
+            guard NSWorkspace.shared.frontmostApplication?.processIdentifier == target.pid else {
+                throw SallyError("Focus changed while opening the window.")
+            }
+            if let window = try? controls.windowIdentity(),
+               !existing.contains(window.element), window.element.read("AXSubrole") as? String == "AXStandardWindow",
+               let rect = Node(window.element)?.frame, rect.width > 0, rect.height > 0 {
+                guard let top = NSScreen.screens.first?.frame.maxY, let display, NSScreen.screens.contains(display) else { throw SallyError("The focused display changed.") }
+                if optional {
+                    // Avoid rearranging restored workspaces, dialogs and full-screen apps.
+                    guard let windows = root.read("AXWindows") as? [AXUIElement], windows.count == 1,
+                          window.element.read("AXFullScreen") as? Bool != true else { return target }
+                }
+                if display.overlap(rect, top: top) < rect.width * rect.height / 2 {
+                    var area = display.visibleFrame
+                    area.origin.y = top - area.maxY
+                    let fit = CGRect(x: 0, y: 0, width: min(rect.width, area.width), height: min(rect.height, area.height))
+                    try await target.arrange(window, frame: Layout.center.frame(in: area, current: fit), resize: fit.size != rect.size)
+                }
+                return target
+            }
+            try await Task.sleep(for: .milliseconds(40))
+        }
+        if optional { return target }
+        throw SallyError("I couldn’t verify a new browser window. I left existing windows in place.")
     }
 }

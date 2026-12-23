@@ -53,6 +53,22 @@ import SallyCore
         _ = try fixture()
         try controls.enablePageAccess()
         let target = try await Target(app).locked()
+        if CommandLine.arguments.contains("--display") {
+            let before = try fixture()
+            guard target.focusedDisplay != nil else { throw SallyError("Missing focused display.") }
+            guard let rect = Node(before.element)?.frame, let top = NSScreen.screens.first?.frame.maxY,
+                  let other = NSScreen.screens.first(where: { !$0.frame.contains(CGPoint(x: rect.midX, y: top - rect.midY)) })
+            else { throw SallyError("Connect two displays for this test.") }
+            _ = try await target.openWindow(on: other, launching: false)
+            let after = try controls.windowIdentity()
+            guard after.element != before.element, Node(before.element)?.frame == rect,
+                  let moved = Node(after.element)?.frame,
+                  other.frame.contains(CGPoint(x: moved.midX, y: top - moved.midY)) else {
+                throw SallyError("Wrong display or moved the wrong window.")
+            }
+            print("PASS moved only the new window across displays")
+            return
+        }
         let menus = try target.menuChoices(for: "View zoom")
         guard !menus.isEmpty else { throw SallyError("Menu discovery failed.") }
         print("PASS menu discovery")
