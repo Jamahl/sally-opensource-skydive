@@ -37,13 +37,25 @@ enum Correction: Equatable {
         if let steps = repair.wholeMatch(of: laterStep) { (repair, rest) = (String(steps.1), String(steps.2)) }
         repair = repair.trimmingCharacters(in: CharacterSet(charactersIn: " ,.;:!?…")).replacing(filler, with: "")
         let words = repair.lowercased().split(separator: " ").map(String.init)
-        guard !before.isEmpty, let first = words.first, !before.contains(literal), !repair.contains(literal) else { return .none }
+        guard !before.isEmpty, !before.contains(literal), !repair.contains(literal) else { return .none }
+        let said = text[mark.range].lowercased().split { !$0.isLetter }.joined(separator: " ")
+        guard let first = words.first else {
+            // “Click Send, wait, no” and “click Send, scratch that” take the command back.
+            guard ["scratch that", "wait no"].contains(where: said.hasSuffix), rest.isEmpty, !before.contains(search),
+                  let command = before.wholeMatch(of: verbs), let object = command.3?.lowercased(),
+                  !["the", "a", "an"].contains(object) else { return .none }
+            // “Click Yes, wait, No” names the other button.
+            let answers = ["yes", "ok", "okay"].contains(object) && said.hasSuffix("wait no")
+            return .command(answers ? before.dropLast(object.count) + "No" : "cancel")
+        }
 
         // “Cancel, no, Save” is a correction. “The best deal, no contract” is a title.
         let negative = text[mark.range].lowercased().trimmingCharacters(in: CharacterSet(charactersIn: " ,.;:…–—-")) == "no"
         let punctuated = !mark.3.isEmpty || (!mark.1.isEmpty && !negative)
-        let strong = mark.2 != nil
-        if strong || punctuated, ["don't", "don’t", "do not", "stop", "nothing"].contains(repair.lowercased()) { return .command("cancel") }
+        let strong = mark.2 != nil || ["wait no", "no wait", "actually no"].contains(where: said.contains)
+        // Stop is also a button: “click Play, no, Stop”.
+        let retractions = ["don't", "don’t", "do not", "nothing"] + (before.contains(#/(?i)\b(?:click|tap|press|hit)\b/#) ? [] : ["stop"])
+        if strong || punctuated, retractions.contains(repair.lowercased()) { return .command("cancel") }
         guard !joining.contains(first) else { return .none }
 
         // “The first, no, the second, actually the third link” settles on the last one.
@@ -74,13 +86,16 @@ enum Correction: Equatable {
         }
         // A search query can contain any of these words. Only a complete new search replaces it.
         // A step after “then” is no longer part of the query.
-        let query = head.contains(#/(?i)\bthen,? +$/#) ? verb + " " + object : before
-        if query.contains(search) {
+        if head.contains(search), !head.contains(#/(?i)\bthen,? +$/#) {
             guard first == "search", parse(repair) != nil else { return .none }
             return .command(repair + rest)
         }
         // Keep the rest of the request: “the first article in the sidebar, actually the third article”.
-        if let rank = repair.wholeMatch(of: rankOnly), let old = object.firstMatch(of: ordinal),
+        // “The first link in the second section, actually the third section” changes the section.
+        let ranks = object.matches(of: ordinal)
+        if let rank = repair.wholeMatch(of: rankOnly), let old = ranks.first(where: { match in
+               rank.2.map { object[match.range.upperBound...].lowercased().hasPrefix(" " + $0.lowercased()) } ?? false
+           }) ?? ranks.first,
            rank.2 == nil || rank.2 == "one" || spoken.contains(words.last ?? "") {
             return .command(head + verb + " " + object.replacingCharacters(in: old.range, with: rank.1) + rest)
         }

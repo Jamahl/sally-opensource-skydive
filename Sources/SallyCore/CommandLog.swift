@@ -58,7 +58,7 @@ public struct CommandTimer: Sendable {
     /// The first decision counts. Later planner steps are part of acting.
     public mutating func decide(_ route: CommandRecord.Route, _ actions: [Action], at now: Instant = .now) {
         guard undecided else { return }
-        waitedFirst = waited
+        waitedFirst = waited + (paused.map { now - $0 } ?? .zero)
         self.route = route
         action = actions.first.map(Self.kind)
         steps = actions.count
@@ -143,7 +143,7 @@ public actor CommandLog {
         func percentile(_ values: [Int], _ p: Double) -> String {
             guard !values.isEmpty else { return "–" }
             let sorted = values.sorted(), middle = sorted.count / 2
-            if p == 0.5, sorted.count.isMultiple(of: 2) { return String((sorted[middle - 1] + sorted[middle]) / 2) }
+            if p == 0.5, sorted.count.isMultiple(of: 2) { return String(sorted[middle - 1] + (sorted[middle] - sorted[middle - 1]) / 2) }
             return String(sorted[Int((Double(sorted.count - 1) * p).rounded())])
         }
         func row(_ cells: [String]) -> String {

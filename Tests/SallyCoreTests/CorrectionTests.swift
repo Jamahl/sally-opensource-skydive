@@ -18,6 +18,13 @@ struct CorrectionTests {
         ("open safari actually chrome", [.launch("chrome")]),
         ("click Cancel, I mean Save", [.click("Save")]),
         ("click Cancel I mean Save", [.click("Save")]),
+        ("click Play, no, Stop", [.click("Stop")]),
+        ("click record I mean stop", [.click("stop")]),
+        ("click Yes wait No", [.click("No")]),
+        ("click Yes, wait, No", [.click("No")]),
+        ("click settings wait no profile", [.click("profile")]),
+        ("click the first link in the second section actually the third section", [.sectionLink(1, "third")]),
+        ("click the search button, no, the menu button", [.click("menu")]),
         ("click the first story under top stories actually the second", [.sectionLink(2, "top stories")]),
         ("open Safari I mean Chrome", [.launch("Chrome")]),
         ("click the first link uh actually the second", [.webLink(2)]),
@@ -65,6 +72,8 @@ struct CorrectionTests {
         ("click the post I mean business", [.click("post I mean business")]),
         ("open the article about scratch that itch", [.launch("the article about scratch that itch")]),
         ("type hello scratch that", [.type("hello scratch that")]),
+        ("search for scratch that", [.search("scratch that")]),
+        ("search for lock and open doors, sorry, windows", [.search("lock and open doors, sorry, windows")]),
         ("click the I mean it button", [.click("I mean it")]),
         ("click the Scratch that itch button", [.click("Scratch that itch")]),
         ("click there are apples or rather for sale", [.click("there are apples or rather for sale")]),
@@ -91,6 +100,7 @@ struct CorrectionTests {
         #expect(Commands.parseSpeech("click the first link, no wait") == [.cancel])
         #expect(Commands.parseSpeech("click Send I mean don't") == [.cancel])
         #expect(Commands.parseSpeech("click Send scratch that") == [.cancel])
+        #expect(Commands.parseSpeech("click buy now wait no") == [.cancel])
         let send = Commands.parseSpeech("click Cancel, I mean Send")
         #expect(send == [.click("Send")])
         #expect(ActionPolicy.needsReview(send ?? [], planned: false))

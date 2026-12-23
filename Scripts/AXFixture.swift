@@ -1164,6 +1164,20 @@ func checkSpatialControls() throws {
     let follow = SpatialClick("one immediately underneath the one I selected")!
     let lastIndex = try follow.select(in: fresh, previous: reference, pointer: { nil })
     assert(fresh.targets[lastIndex].element == below)
+    // An unrelated new control keeps the prepared list. A focus change, like a new dialog, rescans.
+    var kept = fresh
+    kept.prefetched = true
+    let focus = attrs[app]!["AXFocusedUIElement"]
+    kept.focused = asElement(controller.app.read("AXFocusedUIElement"))
+    attrs[window]!["AXChildren"] = set + [button("Start", 40, 230)]
+    hitElement = start
+    try MacControls(pid: 99999999, cached: kept).click("Start")
+    assert(pressed == [start, start])
+    pressed.removeLast()
+    attrs[app]!["AXFocusedUIElement"] = below
+    shouldFail { try MacControls(pid: 99999999, cached: kept).click("Start") }
+    assert(pressed == [start])
+    attrs[app]!["AXFocusedUIElement"] = focus
     var old = fresh
     old.prefetched = true
     attrs[window]!["AXChildren"] = [impostor, below]

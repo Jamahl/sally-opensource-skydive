@@ -516,6 +516,7 @@ private extension Action {
             runner.previousAction = recent.summary
         }
         runner.willAct = { [weak self] action in
+            guard !Task.isCancelled else { return }
             if self?.timing?.undecided == true { self?.timing?.decide(.planner, [action]) }
         }
         remember(nil)

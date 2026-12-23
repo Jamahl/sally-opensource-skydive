@@ -22,4 +22,11 @@ struct PlannerPromptTests {
         #expect(fields["id"]?["type"] as? String == "integer")
         #expect(fields["value"]?["type"] as? String == "string")
     }
+
+    @Test func requestBodyCarriesTheFormatInOrder() throws {
+        let format = try PlannerPrompt(request, image: false).format
+        let body = try Glimmer.body(["model": "m", "raw": true], format: format)
+        #expect(String(decoding: body, as: UTF8.self).hasSuffix(",\"format\":\(format)}"))
+        #expect((try JSONSerialization.jsonObject(with: body) as? [String: Any])?["format"] is [String: Any])
+    }
 }

@@ -18,7 +18,7 @@ struct SafetyTests {
     }
 
     @Test func ordinaryAppsAreUnchanged() {
-        for app in ["Notes", "Google Chrome com.google.Chrome", "Mail", "Hello Kitty Island", "Determinate"] {
+        for app in ["Notes", "Google Chrome com.google.Chrome", "Mail", "Hello Kitty Island", "Parallels Desktop com.parallels.desktop.console", "Determinate"] {
             #expect(!ActionPolicy.needsReview([.type("hello")], planned: false, app: app))
             #expect(!ActionPolicy.entersTerminal([.fieldReturn], app: app))
         }
@@ -45,5 +45,16 @@ struct SafetyTests {
     func similarLabelsKeepTheirRules(_ label: String) {
         let expected: Set<String> = label == "Order history" ? ["order"] : []
         #expect(ActionPolicy.rules([.click(label)], planned: false) == expected)
+    }
+
+    @Test(arguments: ["Check out our blog", "Restart video", "Cancel download of flight.pdf", "Cancel"])
+    func harmlessLabelsNeedNoReview(_ label: String) {
+        #expect(ActionPolicy.rules([.click(label)], planned: false).isEmpty)
+    }
+
+    @Test(arguments: ["Check out", "Check out now", "Restart", "Restart Now", "Cancel my free subscription"])
+    func fullPhrasesNeedReview(_ label: String) {
+        #expect(!ActionPolicy.rules([.click(label)], planned: false).isEmpty)
+        #expect(Set(ActionPolicy.clickWords).isSuperset(of: ActionPolicy.rules([.click(label)], planned: false)))
     }
 }

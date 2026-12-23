@@ -167,18 +167,23 @@ public final class Glimmer: NSObject, URLSessionTaskDelegate, @unchecked Sendabl
         return request.verifiedAction(token: token)
     }
 
+    /// The reply schema goes in as text because a dictionary would lose its field order.
+    static func body(_ body: [String: Any], format: String?) throws -> Data {
+        var json = try JSONSerialization.data(withJSONObject: body)
+        if let format {
+            json.removeLast() // The closing brace. The body always has at least a model.
+            json.append(Data(",\"format\":\(format)}".utf8))
+        }
+        return json
+    }
+
     func post(_ path: String, _ body: [String: Any], timeout: TimeInterval = 60,
                       model: String = Glimmer.model, format: String? = nil) async throws -> [String: Any] {
         var request = URLRequest(url: URL(string: path, relativeTo: endpoint)!.absoluteURL)
         request.timeoutInterval = timeout
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        var json = try JSONSerialization.data(withJSONObject: body.merging(["model": model]) { _, new in new })
-        if let format {
-            json.removeLast() // The closing brace. The body always has at least a model.
-            json.append(Data(",\"format\":\(format)}".utf8))
-        }
-        request.httpBody = json
+        request.httpBody = try Self.body(body.merging(["model": model]) { _, new in new }, format: format)
         let (data, response) = try await session.data(for: request, delegate: self)
         guard let http = response as? HTTPURLResponse, http.statusCode == 200, data.count < 4_000_000,
               let result = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
