@@ -3,6 +3,22 @@ import Foundation
 import Testing
 
 @Suite struct ParserTests {
+    @Test func telegramDrafts() {
+        let text = "what is the profit and loss for each position"
+        let expected = [Action.telegramDraft(text)]
+        #expect(Commands.parseSpeech("write in telegram \"\(text)\"") == expected)
+        #expect(Commands.parse("write in Telegram “\(text)”") == expected)
+        #expect(Commands.parseSpeech("right in the telegram input what's the profit and loss each position") ==
+            [.telegramDraft("what's the profit and loss each position")])
+        #expect(Commands.parse("right in telegram hello") != [.telegramDraft("hello")])
+        #expect(Commands.parseSpeech("write in Telegram Hello, then press enter and open Spotify") ==
+            [.telegramDraft("Hello, then press enter and open Spotify")])
+        #expect(Commands.parseSpeech("dictate write in telegram hello") == [.type("write in telegram hello")])
+        #expect(Commands.parseSpeech("don't write in Telegram hello") != [.telegramDraft("hello")])
+        #expect(!ActionPolicy.needsReview(expected, planned: false))
+        #expect(ActionPolicy.needsReview(expected, planned: true))
+    }
+
     @Test func personalEdition() throws {
         let name = UUID().uuidString
         let defaults = try #require(UserDefaults(suiteName: name))

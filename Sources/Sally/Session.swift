@@ -12,7 +12,7 @@ enum Phase: Equatable {
 private extension Action {
     var isAppScoped: Bool {
         switch self {
-        case .folder, .desktop(.spotifyPlaylist), .desktop(.player), .desktop(.browserWindow): true
+        case .telegramDraft, .folder, .desktop(.spotifyPlaylist), .desktop(.player), .desktop(.browserWindow): true
         case .launch: true
         default: false
         }
@@ -373,9 +373,9 @@ private extension Action {
         } else {
             let base = listening ? (preview.actions(for: input) ?? Commands.parseSpeech(input)) : Commands.parse(input)
             let parsed: [Action]?
-            if case .desktop(.spotifyPlaylist) = base?.first { parsed = base }
-            else if case .desktop(.player) = base?.first { parsed = base }
-            else {
+            switch base?.first {
+            case .telegramDraft, .desktop(.spotifyPlaylist), .desktop(.player): parsed = base
+            default:
                 parsed = Commands.namedWindow(input, apps: {
                     (try? WindowFocus.visible().map(\.app)) ?? []
                 }) ?? base
@@ -735,6 +735,9 @@ private extension Action {
             switch action {
             case .shortcut("command n") where target.isBrowser && NSScreen.screens.count > 1:
                 target = try await target.newWindow(in: nil)
+            case .telegramDraft(let text):
+                target = try await Launcher.open("Telegram")
+                try await target.draftTelegram(text)
             case .desktop(let task):
                 target = try await target.desktop(task)
             case .dismissNotification:
@@ -933,6 +936,10 @@ private extension Action {
         let elapsed = (ContinuousClock.now - start).formatted(.units(allowed: [.milliseconds]))
         if let dismissed, actions.count == 1 {
             show("Dismissed · " + elapsed, dismissed, duration: 1.8)
+            return
+        }
+        if actions.count == 1, case .telegramDraft = actions[0] {
+            show("Telegram · " + elapsed, "Draft ready in the open chat. Nothing sent.", duration: 2.5)
             return
         }
         if actions.count == 1, case .desktop(.player(let player, let playing)) = actions[0] {

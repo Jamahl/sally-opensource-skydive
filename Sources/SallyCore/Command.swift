@@ -30,6 +30,7 @@ public enum LinkOrder: String, Sendable { case main, visible, page }
 
 public enum Action: Equatable, Sendable {
     case fieldReturn, findClick(String), form([ProfileKey]), setControl(String, Bool)
+    case telegramDraft(String)
     case launch(String), visit(String), search(String), type(String), fill(String, String)
     case click(String), focus(String), shortcut(String), scroll(String)
     case linkEffect(LinkEffect, Int, LinkOrder, String?)
@@ -77,6 +78,7 @@ public enum Commands {
         case .browserVisit(let url, let app): return "Visit \(url) in \(app)"
         case .newTabVisit(let url): return "Open \(url) in a new tab"
         case .visit(let url): return "Visit \(url)"
+        case .telegramDraft: return "Draft message in Telegram"
         case .type(let text): return "Type “\(text)”"
         case .search(let query): return "Search for “\(query)”"
         case .fill(let field, let value): return "Fill “\(field)” with “\(value)”"

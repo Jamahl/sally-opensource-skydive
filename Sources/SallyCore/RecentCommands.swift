@@ -65,7 +65,7 @@ public struct RecentCommands: Sendable {
         case .desktop(.fullScreen(let enter, _)): summary = enter ? "Entered full screen" : "Exited full screen"
         case .desktop(.browserWindow): summary = "Opened browser window"
         case .click, .findClick, .cursorLink, .pointer: summary = "Clicked a control"
-        case .fill, .type, .input, .personal, .form: summary = "Entered text"
+        case .telegramDraft, .fill, .type, .input, .personal, .form: summary = "Entered text"
         case .search: summary = "Searched"
         case .visit, .browserVisit, .newTabVisit:
             subject = .browsing

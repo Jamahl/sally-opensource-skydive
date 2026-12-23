@@ -562,6 +562,39 @@ struct MacControls {
         try snapshot().targets.map(\.label)
     }
 
+    // Native Telegram exposes its composer as an unnamed multiline editor.
+    // Search boxes, dialogs and the chat transcript are not draft destinations.
+    func telegramComposer() throws -> AXUIElement {
+        let window = try windowIdentity().element
+        guard bundleID == "ru.keepcoder.Telegram", !IsSecureEventInputEnabled(),
+              let root = Node(window), let bounds = root.frame, root.subrole == "AXStandardWindow",
+              (window.read("AXSheets") as? [AXUIElement] ?? []).isEmpty else {
+            throw ControlError("Open a conversation in Telegram for Mac first.")
+        }
+        var pending = root.children
+        var matches = [AXUIElement]()
+        var remaining = 1200
+        while let element = pending.popLast() {
+            try Task.checkCancellation()
+            guard remaining > 0 else { throw ControlError("I couldn’t isolate the Telegram message box.") }
+            remaining -= 1
+            guard let node = Node(element) else { continue }
+            if node.rawRole == "AXTextArea", node.allowed, node.subrole != "AXSearchField",
+               let frame = node.frame, bounds.contains(frame), frame.width >= 100,
+               bounds.maxY - frame.maxY < 65, frame.height < bounds.height * 0.45,
+               asElement(element.read("AXWindow")) == window {
+                matches.append(element)
+            }
+            if !["AXTable", "AXOutline", "AXList", "AXWebArea"].contains(node.rawRole) {
+                pending.append(contentsOf: node.children)
+            }
+        }
+        guard matches.count == 1, let field = matches.first else {
+            throw ControlError("Open one chat with a visible Telegram message box.")
+        }
+        return field
+    }
+
     @discardableResult func checkTypingTarget() throws -> AXUIElement {
         let window = try windowIdentity()
         guard !IsSecureEventInputEnabled() else { throw ControlError("Secure keyboard input is on.") }

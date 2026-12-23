@@ -145,6 +145,52 @@ struct Target {
         }
     }
 
+    func draftTelegram(_ text: String) async throws {
+        // On cold launch the app can become active before its window exists.
+        // Retry discovery only. Never retry a write or switch to a different window.
+        let deadline = ContinuousClock.now + .seconds(2)
+        var bound = identity
+        var composer: AXUIElement?
+        repeat {
+            try Task.checkCancellation()
+            guard Target.foreground?.processIdentifier == pid else { throw SallyError("Telegram lost focus.") }
+            if bound == nil { bound = try? controls.windowIdentity() }
+            if let bound {
+                let scoped = MacControls(pid: pid, expected: bound)
+                _ = try scoped.windowIdentity()
+                composer = try? scoped.telegramComposer()
+                if composer != nil { break }
+            }
+            try await Task.sleep(for: .milliseconds(100))
+        } while .now < deadline
+        guard let bound, let field = composer else { throw SallyError("Open a Telegram chat with a visible message box.") }
+        let controls = MacControls(pid: pid, expected: bound)
+        guard field.read("AXValue") as? String == "" else {
+            throw SallyError("Telegram already has a draft. Clear it or choose a different chat.")
+        }
+        try Task.checkCancellation()
+        if asElement(controls.app.read("AXFocusedUIElement")) != field {
+            guard AXUIElementSetAttributeValue(field, "AXFocused" as CFString, kCFBooleanTrue) == .success else {
+                throw SallyError("Click Telegram’s message box and try again.")
+            }
+            try await Task.sleep(for: .milliseconds(40))
+        }
+        guard try controls.checkTypingTarget() == field, field.read("AXValue") as? String == "" else {
+            throw SallyError("The Telegram message box changed.")
+        }
+        // One accessibility write, never a Return key or a click on Send.
+        try Task.checkCancellation()
+        guard AXUIElementSetAttributeValue(field, "AXValue" as CFString, text as CFString) == .success else {
+            throw SallyError("Telegram didn’t accept the draft.")
+        }
+        for _ in 0..<8 {
+            try await Task.sleep(for: .milliseconds(30))
+            guard try controls.checkTypingTarget() == field else { break }
+            if field.read("AXValue") as? String == text { return }
+        }
+        throw SallyError("Check the draft in Telegram. I couldn’t verify the text.")
+    }
+
     func clickInside(_ cell: CGRect, role: String) async throws {
         try controls.clickInside(cell, role: role) { try Self.validateClick($0, requested: role) }
     }

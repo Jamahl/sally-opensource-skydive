@@ -39,7 +39,7 @@ public struct Plan: Equatable, Sendable {
             else { throw invalid }
             // The model cannot confirm itself, control the session or click arbitrary pixels.
             switch action {
-            case .newTabVisit, .desktop, .replaceText, .folder, .linkEffect, .findInPage, .editAddress, .chromeTab, .focusWindow, .search, .sectionLink, .dismissNotification, .dismissOverlay, .readNotification, .describeDisplay: throw invalid
+            case .telegramDraft, .newTabVisit, .desktop, .replaceText, .folder, .linkEffect, .findInPage, .editAddress, .chromeTab, .focusWindow, .search, .sectionLink, .dismissNotification, .dismissOverlay, .readNotification, .describeDisplay: throw invalid
             case .findClick, .form, .setControl, .fieldReturn, .personal, .stop, .cancel, .cancelPrompt, .help, .confirm, .cursorInfo, .closeWindow, .copyParagraph, .selectParagraph, .selectText, .menu, .input, .cursorLink, .pointer, .grid: throw invalid
             default: return action
             }
@@ -114,7 +114,7 @@ public enum ActionPolicy {
             case .folder(let folder):
                 return !planned || request.lowercased().contains(folder.rawValue) ||
                     (folder == .downloads && request.contains(#/(?i)\b(download|downloaded)\b/#))
-            case .linkEffect, .findInPage, .editAddress, .chromeTab, .sectionLink, .dismissNotification, .dismissOverlay, .readNotification, .describeDisplay: return !planned
+            case .telegramDraft, .linkEffect, .findInPage, .editAddress, .chromeTab, .sectionLink, .dismissNotification, .dismissOverlay, .readNotification, .describeDisplay: return !planned
             case .closeTab:
                 return !planned || Commands.parseSpeech(request)?.contains(.closeTab) == true
             case .visit, .newTabVisit, .browserVisit, .scroll, .settings, .webLink, .volume: return true

@@ -74,6 +74,19 @@ extension Commands {
         return String(text[wake.range.upperBound...])
     }
 
+    // Capture the whole message before correction and command splitting.
+    private static func telegramDraft(_ text: String, spoken: Bool) -> Action? {
+        guard text.rangeOfCharacter(from: .controlCharacters) == nil,
+              let m = text.wholeMatch(of: #/(?i)(?:(?:can|could|would) you )?(?:please )?(write|type|draft|right)(?: a message)? (?:in|into|on) (?:the )?telegram(?: (?:input(?: box| field)?|message (?:box|field)|text box))?[:,]? +(.+)/#),
+              spoken || m.1.lowercased() != "right" else { return nil }
+        var body = String(m.2).trimmingCharacters(in: .whitespaces)
+        if let quoted = body.wholeMatch(of: #/["“](.+)["”][.!?]?/#) {
+            body = String(quoted.1)
+        }
+        guard !body.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
+        return .telegramDraft(body)
+    }
+
     // Speech repairs apply only to command slots, never to typed input or free dictation.
     public static func parseSpeech(_ raw: String) -> [Action]? {
         guard raw.utf8.count <= 4096 else { return nil }
@@ -81,6 +94,7 @@ extension Commands {
         if let prefix = raw.prefixMatch(of: Phrase.leadIn), !prefix.range.isEmpty {
             text = String(raw[prefix.range.upperBound...])
         } else { text = raw }
+        if let draft = telegramDraft(text, spoken: true) { return [draft] }
         // A spoken retraction belongs to the entire request. Never inspect the
         // payload of a typing, dictation or field command for these words.
         if text.utf8.count <= 4096,
@@ -124,6 +138,7 @@ extension Commands {
         guard text.utf8.count <= 4096, text.rangeOfCharacter(from: .controlCharacters) == nil else { return nil }
         let phrase = text.trimmingCharacters(in: .whitespaces)
             .replacing(Phrase.prefix, with: "").replacing(Phrase.writingPrefix, with: "")
+        if let draft = telegramDraft(phrase, spoken: spoken) { return [draft] }
         if let scoped = displayActions(phrase, parseOne: { parse($0, spoken: spoken) }) { return scoped }
         if let edit = AddressEdit(phrase, spoken: spoken) { return [.editAddress(edit)] }
         if let tab = existingChromeTab(phrase) { return [tab] }
