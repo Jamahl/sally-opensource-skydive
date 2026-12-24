@@ -19,7 +19,7 @@ Scripts/build.sh
 open outputs/Sally.app
 ```
 
-1. Open Sally from the menu bar. Allow **Microphone** for voice input and **Accessibility** to control apps. **Screen Recording** enables additional visual features.
+1. Open Sally from the menu bar. To start it at login, add `outputs/Sally.app` in **System Settings → General → Login Items**. Allow **Microphone** for voice input and **Accessibility** to control apps. **Screen Recording** enables additional visual features.
 2. Open [section practice](outputs/Sally-Section-Practice.html) from your local clone in Chrome.
 3. Press **Control Shift Space** and say “Click on the first article in the Newest section.” The lighthouse headline should turn green and the page should show **Newest 1**.
 4. Say “Stop listening” or press **Escape twice**. To enter a typed command, press **Control Shift Return**.

@@ -14,7 +14,6 @@ import SallyCore
 
     func start() {
         guard loading == nil else { return }
-        warmRouter()
         problem = nil
         ready = false
         visionReady = false
@@ -24,11 +23,14 @@ import SallyCore
                 try await client.warm()
                 try Task.checkCancellation()
                 ready = true
-                visionReady = (try? await client.warmVisionRouter()) != nil
-                if !visionReady { NSLog("Sally optional visual routing unavailable") }
             } catch is CancellationError { return }
             catch is URLError { problem = "Check local Ollama on port 11437." }
             catch { problem = error.localizedDescription }
+            // Ollama evicts smaller models to fit Glimmer, so load them after it.
+            warmRouter()
+            guard ready else { return }
+            visionReady = (try? await client.warmVisionRouter()) != nil
+            if !visionReady { NSLog("Sally optional visual routing unavailable") }
         }
     }
 

@@ -54,7 +54,7 @@ extension Glimmer {
               expected.allSatisfy({ name, digest in
                   models.first(where: { $0["name"] as? String == name })?["digest"] as? String == digest
               }) else { throw SallyError("Local visual routing models unavailable.") }
-        _ = try await visionRoute("Click Show more", timeout: 10)
+        _ = try await visionRoute("Click Show more", timeout: Self.loadTimeout)
     }
 
     public func visionRoute(_ command: String, timeout: TimeInterval = 0.15) async throws -> VisionRoute {

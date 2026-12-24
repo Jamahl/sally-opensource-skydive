@@ -4,6 +4,8 @@ import Synchronization
 /// Only the per-user model and a numeric loopback endpoint are accepted.
 public final class Glimmer: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
     public static let model = "muse-glimmer-1.5:latest"
+    /// The first load after a reboot reads 19 GB from disk, and other models queue behind it.
+    static let loadTimeout: TimeInterval = 300
     let endpoint: URL
     let session: URLSession
 
@@ -33,8 +35,23 @@ public final class Glimmer: NSObject, URLSessionTaskDelegate, @unchecked Sendabl
         }
     }
 
+    /// Sally and Ollama both open at login, in either order.
+    func waitForServer() async throws {
+        let deadline = ContinuousClock.now + .seconds(60)
+        while true {
+            do {
+                _ = try await session.data(from: endpoint.appendingPathComponent("version"), delegate: self)
+                return
+            } catch let error as URLError where error.code == .cannotConnectToHost && ContinuousClock.now < deadline {
+                try await Task.sleep(for: .seconds(1))
+            }
+        }
+    }
+
     public func warm() async throws {
+        try await waitForServer()
         try await verify()
+        _ = try await post("generate", ["stream": false, "keep_alive": "15m"], timeout: Self.loadTimeout)
         _ = try await next(GoalRequest(goal: "Make a new tab", screen: GoalScene(app: "Safari", title: "", controls: [])))
     }
 
@@ -134,6 +151,7 @@ public final class Glimmer: NSObject, URLSessionTaskDelegate, @unchecked Sendabl
 
     public func warmRouter() async throws {
         selectedRouter.withLock { $0 = nil }
+        try await waitForServer()
         for router in Router.allCases {
             try Task.checkCancellation()
             guard let info = try? await post("show", [:], model: router.rawValue),
@@ -142,7 +160,7 @@ public final class Glimmer: NSObject, URLSessionTaskDelegate, @unchecked Sendabl
                   let file = info["modelfile"] as? String,
                   file.split(separator: "\n").contains(where: { $0.hasPrefix("FROM ") && $0.hasSuffix(router.digest) }),
                   let sample = BrowserRequest("open another tab"),
-                  (try? await route(sample, using: router, timeout: 30)) == .shortcut("command t") else { continue }
+                  (try? await route(sample, using: router, timeout: Self.loadTimeout)) == .shortcut("command t") else { continue }
             try Task.checkCancellation()
             selectedRouter.withLock { $0 = router }
             return
