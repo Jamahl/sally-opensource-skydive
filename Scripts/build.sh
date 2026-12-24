@@ -18,6 +18,9 @@ iconutil -c icns work/Sally.iconset -o "$app/Contents/Resources/Sally.icns"
 cp Resources/Info.plist "$app/Contents/"
 cp Resources/Practice.html Resources/Approvals.md "$app/Contents/Resources/"
 cp "$(swift build -c release --show-bin-path)/Sally" "$app/Contents/MacOS/Sally"
+if [[ -z "${SALLY_GEMMA:-}" && -x "$HOME/Library/Application Support/Sally/Models/Gemma/runner/llama-server" ]]; then
+    SALLY_GEMMA=1
+fi
 if [[ "${SALLY_GEMMA:-0}" == 1 ]]; then
     zsh Scripts/SpeechBench/package-gemma.sh "$app"
 fi

@@ -197,6 +197,25 @@ struct Target {
         try controls.clickInside(cell, role: role) { try Self.validateClick($0, requested: role) }
     }
 
+    // Route vertical paging to the active document even when the pointer is over
+    // a fixed sidebar. Keep wheel scrolling for editors, pickers and native apps.
+    func pageBrowser(_ direction: String) async throws -> Bool {
+        guard direction == "up" || direction == "down", isBrowser else { return false }
+        let ax = controls
+        guard let focus = asElement(ax.app.read("AXFocusedUIElement")),
+              let role = focus.read("AXRole") as? String,
+              ["AXWebArea", "AXGroup", "AXLink", "AXButton", "AXStaticText", "AXHeading", "AXCheckBox"].contains(role),
+              (focus.read("AXEditable") as? Bool) != true,
+              role == "AXWebArea" || ax.isWebElement(focus) else { return false }
+        let window = try ax.windowIdentity()
+        guard asElement(focus.read("AXWindow")) == window.element,
+              asElement(ax.app.read("AXFocusedUIElement")) == focus else {
+            throw SallyError("Browser focus changed before scrolling.")
+        }
+        try Keyboard.shortcut(direction == "down" ? "pagedown" : "pageup", pid: pid)
+        return true
+    }
+
     func click(_ name: String, after previous: ClickAnchor?) async throws -> ClickAnchor {
         if let inferred {
             guard inferred.window == identity, inferred.label.name == name,

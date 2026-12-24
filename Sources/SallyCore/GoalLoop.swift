@@ -23,6 +23,7 @@ public struct GoalResult: Equatable, Sendable {
                            perform: (GoalMove, Int) async throws -> GoalEffect) async throws -> GoalResult {
         guard !goal.isEmpty, goal.utf8.count <= 4096 else { throw SallyError("Try a shorter request.") }
         let form = FormPreview(goal)
+        let outcome = ControlOutcome(goal)
         // Only check explicit trailing click instructions. Never treat quoted or
         // dictated text as permission to press a control.
         let finalClick = goal.firstMatch(of: #/(?i) (?:and(?: then)?|then) (?:please )?((?:click|tap) .+)$/#)
@@ -64,7 +65,9 @@ public struct GoalResult: Equatable, Sendable {
             if history.isEmpty { request.previousAction = previousAction }
             if useImage { images += 1 }
             let step: GoalStep
-            if let gesture = request.namedGesture {
+            if let outcome, !request.readOnly, let option = try outcome.resolve(in: visible) {
+                step = GoalStep(.click, id: option.control.id, value: outcome.desired.rawValue)
+            } else if let gesture = request.namedGesture {
                 step = gesture
             } else if let form {
                 guard scene.app == initial.app, scene.site == initial.site else {
@@ -85,6 +88,23 @@ public struct GoalResult: Equatable, Sendable {
             try Task.checkCancellation()
             guard ContinuousClock.now < deadline else { break }
             useImage = false
+            // Model and local matches share the same state check. A requested
+            // state is never permission to toggle an already satisfied control.
+            if !request.readOnly, step.tool == .click, let desired = ControlOutcome.State(rawValue: step.value),
+               let control = visible.controls.first(where: { $0.id == step.id }),
+               let option = ControlOutcome.Option(control), option.current == desired {
+                let expected = ControlOutcome(subject: option.subject, desired: desired)
+                let fresh = try await refresh()
+                try Task.checkCancellation()
+                guard fresh.app == scene.app, fresh.site == scene.site, try expected.satisfied(in: fresh) else {
+                    throw SallyError("The requested setting changed. Check it again.")
+                }
+                guard outcome == expected || !goal.contains(#/(?i)\b(and|then|after|before|also)\b/#) else {
+                    return GoalResult(message: "That setting already matches. What should I do next?",
+                                      needsInput: true, actions: history.count)
+                }
+                return GoalResult(message: expected.message, needsInput: false, actions: history.count)
+            }
             switch step.tool {
             case .ask, .done:
                 let text = String(step.value.trimmingCharacters(in: .whitespacesAndNewlines).prefix(600))
@@ -148,6 +168,15 @@ public struct GoalResult: Equatable, Sendable {
                 try Task.checkCancellation()
                 switch effect {
                 case .observed(let next, let evidence):
+                    if move.requiresStateVerification {
+                        guard next.app == scene.app, next.site == scene.site, move.verified(in: next) else {
+                            throw SallyError("The control didn’t reach the requested state. I stopped without clicking again.")
+                        }
+                        if let outcome, move.outcome == outcome {
+                            return GoalResult(message: outcome.message,
+                                              needsInput: false, actions: history.count + 1)
+                        }
+                    }
                     if request.namedGesture == step || (step.tool == .arrange && step.value == "transfer") {
                         return GoalResult(message: move.summary, needsInput: false, actions: history.count + 1)
                     }

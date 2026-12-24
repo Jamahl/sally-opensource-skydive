@@ -1,6 +1,9 @@
 import AppKit
 import ApplicationServices
 import Carbon
+#if canImport(SallyCore)
+import SallyCore
+#endif
 
 struct WebContext: Equatable, Sendable {
     var techmeme = false
@@ -69,6 +72,7 @@ struct ControlLabel: Equatable, Sendable {
     var aliases: [String] = []
     var onPage = false
     var region: ScreenRegion?
+    var expanded: Bool? = nil
     let frame: CGRect?  // Global display points, origin at the upper left.
 
     // Voice recognition varies punctuation and spacing. Never choose by substring or proximity.
@@ -960,6 +964,12 @@ struct MacControls {
                 result = try scan(in: window, useCache: false)
             }
         }
+        if !fieldOnly, ControlColour(request.name) != nil {
+            guard let lookup = IconLookup(request, state: result) else {
+                throw ControlError("I couldn’t isolate the coloured controls. Name the panel or use the grid.")
+            }
+            throw lookup
+        }
         if !fieldOnly, !result.icons.isEmpty, let lookup = IconLookup(request, state: result) {
             throw lookup
         }
@@ -1103,7 +1113,7 @@ struct MacControls {
                        name: String, text: String?) throws {
         func validate() throws {
             guard try windowIdentity() == window, let live = Node(element),
-                  live.label?.name == label.name, live.label?.aliases == label.aliases, live.role == label.role else {
+                  live.label?.name == label.name, live.label?.aliases == label.aliases, live.label?.expanded == label.expanded, live.role == label.role else {
                 throw ControlError("The control changed while preparing this command.")
             }
             try Task.checkCancellation()
@@ -1335,7 +1345,7 @@ extension AXUIElement {
 struct Node {
     private static let attributes = ["AXRole", "AXSubrole", "AXEnabled", "AXTitle", "AXDescription",
                                 "AXPlaceholderValue", "AXTitleUIElement", "AXPosition", "AXSize", "AXChildren",
-                                "AXProtectedContent", "AXVisibleChildren", "AXURL", "AXDOMClassList", "AXDOMIdentifier", "AXReadOnly", "AXHelp"]
+                                "AXProtectedContent", "AXVisibleChildren", "AXURL", "AXDOMClassList", "AXDOMIdentifier", "AXReadOnly", "AXHelp", "AXExpanded"]
     private let values: [String: AnyObject]
     private let groupButton: Bool
     private let element: AXUIElement
@@ -1460,7 +1470,8 @@ struct Node {
         guard let name = names.lazy.map({ $0.trimmingCharacters(in: .whitespacesAndNewlines) })
             .first(where: { !$0.isEmpty && $0.count <= (role == "link" ? 2048 : 140) }) ?? (role == "field" ? "Input box" : nil) else { return nil }
         return ControlLabel(name: name, role: role, fieldNames: role == "field" ? names : [],
-                            aliases: role == "field" ? [] : names.filter { $0 != name && !$0.isEmpty }, frame: frame)
+                            aliases: role == "field" ? [] : names.filter { $0 != name && !$0.isEmpty },
+                            expanded: role == "button" ? values["AXExpanded"] as? Bool : nil, frame: frame)
     }
 
     // A clickable div can be a group with a static caption and no button role.
@@ -1758,13 +1769,21 @@ extension MacControls {
         }
     }
 
-    func pressIcon(_ lookup: IconLookup, index: Int, state: ControlSnapshot) throws -> ClickAnchor {
-        let (label, element) = lookup.state.icons[index]
+    func pressIcon(_ lookup: IconLookup, index: Int, state: ControlSnapshot, validate: (ControlLabel) throws -> Void) throws -> ClickAnchor {
+        let (label, element) = lookup.candidates[index]
         let changed = ControlError("That icon changed or is covered. Name it again.")
         guard state.complete, state.window == lookup.state.window, state.page == lookup.state.page,
               state.pageURL == lookup.state.pageURL, state.panels == lookup.state.panels,
-              state.icons.elementsEqual(lookup.state.icons, by: { $0.label == $1.label && $0.element == $1.element }),
-              let frame = label.frame, let node = Node(element), node.unnamedButton, node.frame == frame,
+              let fresh = IconLookup(lookup.request, state: state),
+              fresh.candidates.elementsEqual(lookup.candidates, by: { $0.label == $1.label && $0.element == $1.element }) else { throw changed }
+        if !label.name.isEmpty {
+            let anchor = ClickAnchor(label, element, in: state)
+            var live = label
+            live.web?.url = anchor.link
+            try clickVisible((live, element), inside: .infinite, window: state.window, validate: validate)
+            return anchor
+        }
+        guard let frame = label.frame, let node = Node(element), node.unnamedButton, node.frame == frame,
               asElement(element.read("AXWindow")) == state.window.element,
               currentRegion(of: element, in: state.window.element) == (label.region ?? (label.onPage ? .page : nil)) else {
             throw changed
@@ -2015,7 +2034,7 @@ extension MacControls {
         }
     }
 
-    private func isWebElement(_ element: AXUIElement) -> Bool {
+    func isWebElement(_ element: AXUIElement) -> Bool {
         var ancestor = asElement(element.read("AXParent"))
         for _ in 0..<32 {
             guard let current = ancestor else { break }

@@ -35,10 +35,11 @@ struct ObservedWindow: @unchecked Sendable {
             if element == prior { status += " last-clicked" }
             status = status.trimmingCharacters(in: .whitespaces)
             if let region = label.region { status += (status.isEmpty ? "" : " ") + region.rawValue }
+            if let expanded = label.expanded { status += expanded ? " expanded" : " collapsed" }
             if ["checkbox","switch","radio","tab"].contains(label.role),
                let number = try? controls.taskValue(element, label: label) as? NSNumber {
                 flags[index] = number.intValue
-                status += number.boolValue ? " selected" : " off"
+                status += number.intValue == 0 ? " off" : number.intValue == 1 ? " selected" : " mixed"
             }
             let position = label.frame.flatMap { rect -> String? in
                 guard abs(rect.midX) < 1_000_000, abs(rect.midY) < 1_000_000 else { return nil }
@@ -99,6 +100,10 @@ struct ObservedWindow: @unchecked Sendable {
     }
 
     func evidence(after move: GoalMove, from before: Self) -> String? {
+        if move.requiresStateVerification {
+            guard samePage(as: before), move.verified(in: scene) else { return nil }
+            return "requested control state verified"
+        }
         if case .playback(let playing) = move.action {
             let controls = snapshot.targets.compactMap { AppCommand.operation($0.label) }
             return controls.filter { $0 == .playback(playing: !playing) }.count == 1 &&

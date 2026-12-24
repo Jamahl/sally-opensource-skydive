@@ -5,7 +5,7 @@ import Synchronization
 /// A speculative second opinion. The Apple final is the only dispatch boundary.
 @MainActor final class GemmaSpeech {
     static var resources: URL? {
-        guard let url = Bundle.main.resourceURL,
+        guard LocalVoice.gemmaInstalled, let url = Bundle.main.resourceURL,
               FileManager.default.isExecutableFile(atPath: url.appendingPathComponent("Gemma/runner/llama-server").path) else { return nil }
         return url
     }

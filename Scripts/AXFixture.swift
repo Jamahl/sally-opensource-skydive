@@ -1235,13 +1235,13 @@ func checkSpatialControls() throws {
         assert(lookup.indices == [0] && lookup.glyph == .search)
         let state = try controller.snapshot()
         hitElement = picture
-        shouldFail { _ = try controller.pressIcon(lookup, index: 0, state: state) }
+        shouldFail { _ = try controller.pressIcon(lookup, index: 0, state: state, validate: { _ in }) }
         hitElement = icon
         attrs[icon]!["AXEnabled"] = false
-        shouldFail { _ = try controller.pressIcon(lookup, index: 0, state: state) }
+        shouldFail { _ = try controller.pressIcon(lookup, index: 0, state: state, validate: { _ in }) }
         attrs[icon]!["AXEnabled"] = true
         attrs[icon]!["AXTitle"] = "Delete"
-        shouldFail { _ = try controller.pressIcon(lookup, index: 0, state: state) }
+        shouldFail { _ = try controller.pressIcon(lookup, index: 0, state: state, validate: { _ in }) }
         assert(pressed.count == 5)
     }
     print("Passed live directional references, stale anchors, ambiguity, image aliases and covered icons")

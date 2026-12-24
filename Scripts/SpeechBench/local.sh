@@ -13,8 +13,9 @@ case "$engine" in
              --tts-speaker-file liquid/tokenizer-$suffix) ;;
     gemma)
         port=18765
-        run=(google/llama-b13563/llama-server -m google/gemma-4-E2B_q4_0-it.gguf
-             --mmproj google/gemma-4-E2B-it-mmproj.gguf --no-webui --reasoning off -np 1) ;;
+        models="$HOME/Library/Application Support/Sally/Models/Gemma"
+        run=("$models"/runner/llama-server -m "$models"/gemma-4-E2B_q4_0-it.gguf
+             --mmproj "$models"/gemma-4-E2B-it-mmproj.gguf --no-webui --reasoning off -np 1) ;;
     *) exit 2 ;;
 esac
 if nc -z 127.0.0.1 "$port"; then echo "Port already in use"; exit 1; fi

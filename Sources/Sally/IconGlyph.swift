@@ -1,4 +1,7 @@
 import AppKit
+#if canImport(SallyCore)
+import SallyCore
+#endif
 
 /// Small local vocabulary. A classification never supplies a coordinate or a key.
 enum IconGlyph: String, CaseIterable {
@@ -136,13 +139,18 @@ struct IconMask {
 }
 
 struct IconLookup: LocalizedError, @unchecked Sendable {
-    let glyph: IconGlyph
+    let glyph: IconGlyph?
+    let colour: ControlColour?
+    let candidates: [(label: ControlLabel, element: AXUIElement)]
+    let request: ClickRequest
     let state: ControlSnapshot
     let indices: [Int]
     var errorDescription: String? { "Enable Screen Recording in Sally Setup to identify unnamed icons." }
 
     init?(_ request: ClickRequest, state: ControlSnapshot) {
-        guard state.complete, let glyph = IconGlyph.named(request.name), request.beside == nil,
+        let glyph = IconGlyph.named(request.name)
+        let colour = ControlColour(request.name)
+        guard state.complete, glyph != nil || colour != nil, request.beside == nil,
               state.panels.isEmpty || (state.panels.count == 1 && state.panels.values.first == 1) else { return nil }
         let region = request.region ?? state.panels.keys.first
         guard state.panels.isEmpty || region == state.panels.keys.first else { return nil }
@@ -150,9 +158,21 @@ struct IconLookup: LocalizedError, @unchecked Sendable {
             if region == .page { return label.onPage && label.region?.transient != true }
             return region == nil || label.region == region
         }
-        let indices = state.icons.indices.filter { inScope(state.icons[$0].label) }
-        guard (1...32).contains(indices.count),
-              ControlLabel.matchingIndices(request.name, among: state.targets.map(\.label).filter(inScope), fieldOnly: false).isEmpty else { return nil }
+        var candidates = state.icons
+        if let colour {
+            candidates += state.targets.filter { label, _ in
+                guard label.role == "button" || (colour.icon && label.role == "link"),
+                      let box = label.frame, box.width >= 12, box.height >= 12, box.height <= 110 else { return false }
+                return colour.icon ? (0.55...1.8).contains(box.width / box.height) : box.width <= 480
+            }
+        } else if !ControlLabel.matchingIndices(request.name, among: state.targets.map(\.label).filter(inScope), fieldOnly: false).isEmpty {
+            return nil
+        }
+        let indices = candidates.indices.filter { inScope(candidates[$0].label) }
+        guard (1...(colour == nil ? 32 : 128)).contains(indices.count) else { return nil }
+        self.candidates = candidates
+        self.request = request
+        self.colour = colour
         self.glyph = glyph
         self.indices = indices
         self.state = state
@@ -162,11 +182,25 @@ struct IconLookup: LocalizedError, @unchecked Sendable {
         let scale = CGFloat(image.width) / frame.width
         let matches = try indices.filter { index in
             try Task.checkCancellation()
-            guard let box = state.icons[index].label.frame, frame.contains(box) else { return false }
+            guard let box = candidates[index].label.frame, frame.contains(box) else { return false }
             let rect = box.insetBy(dx: box.width * 0.125, dy: box.height * 0.125)
                 .offsetBy(dx: -frame.minX, dy: -frame.minY).applying(CGAffineTransform(scaleX: scale, y: scale))
             guard let crop = image.cropping(to: rect.integral) else { return false }
+            if let colour { return colour.matches(crop) }
             return IconMask(crop)?.classify() == glyph
+        }
+        if let colour {
+            guard !matches.isEmpty else { throw ControlError("I couldn’t verify a \(request.name). Try its label or the grid.") }
+            if matches.count > 1, let side = colour.side {
+                let vertical = side == "top" || side == "bottom"
+                func position(_ i: Int) -> CGFloat {
+                    let box = candidates[i].label.frame!
+                    return (vertical ? box.midY : box.midX) * (side == "top" || side == "left" ? 1 : -1)
+                }
+                let sorted = matches.sorted { position($0) < position($1) }
+                if position(sorted[1]) - position(sorted[0]) > 12 { return sorted[0] }
+            }
+            guard matches.count == 1 else { throw ControlError("Several controls match. Say left, right, top or bottom, or name the panel.") }
         }
         guard let match = matches.first else { throw ControlError("I couldn’t verify that symbol. Point at it and say “click here”.") }
         guard matches.count == 1 else { throw ControlError("Several icons match. Name the toolbar or panel.") }

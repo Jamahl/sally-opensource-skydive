@@ -32,7 +32,7 @@ struct CorrectionTests {
         ("open Safari actually Chrome then go to techmeme.com", [.launch("Chrome"), .visit("https://techmeme.com")]),
         ("click the first actually the second link then type hello", [.webLink(2), .type("hello")]),
         ("search for cats then click the first actually the second result", [.search("cats"), .webLink(2)]),
-        ("click the red button actually the blue button", [.click("blue")]),
+        ("click the red button actually the blue button", [.click("blue button")]),
         ("scroll down no scroll up", [.scroll("up")]),
         ("scroll down actually up", [.scroll("up")]),
         ("go back, actually go forward", [.history(forward: true)]),

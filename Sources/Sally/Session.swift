@@ -609,7 +609,7 @@ private extension Action {
             show("Needs input", result.message, duration: 12)
         }
         else if !continueQueue(after: runner.target) {
-            let title = result.actions == 0 ? "Muse Glimmer" : "Sally · " + String(result.actions) + (result.actions == 1 ? " step" : " steps")
+            let title = result.actions == 0 ? "Sally" : "Sally · " + String(result.actions) + (result.actions == 1 ? " step" : " steps")
             show(title, result.message, duration: 12)
         }
     }
@@ -869,7 +869,7 @@ private extension Action {
                 grid.hide()
                 try await target.execute(action)
             case .pointer(let cmd): try grid.pointer(cmd)
-            case .scroll(let direction): try grid.scroll(direction)
+            case .scroll(let direction): try await grid.scroll(direction, in: target)
             case .type:
                 // Bind to the window after any launch or focus change in this sequence.
                 try await target.locked().execute(action)

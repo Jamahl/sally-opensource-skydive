@@ -80,6 +80,14 @@ public struct GoalRequest: Encodable, Sendable {
 public struct GoalMove: Equatable, Sendable {
     public let action: Action
     public let control: GoalControl?
+    var outcome: ControlOutcome? = nil
+
+    public var requiresStateVerification: Bool { outcome != nil }
+
+    public func verified(in scene: GoalScene) -> Bool {
+        guard let outcome else { return false }
+        return (try? outcome.satisfied(in: scene)) == true
+    }
 
     /// Keep typed values and web query parameters out of the planner's history.
     public var summary: String {
@@ -251,6 +259,13 @@ extension GoalRequest {
             default: throw SallyError("The user requested filling only. Do not click or submit.")
             }
         }
-        return GoalMove(action: action, control: target)
+        var move = GoalMove(action: action, control: target)
+        if step.tool == .click, let target, let desired = ControlOutcome.State(rawValue: value) {
+            guard let option = ControlOutcome.Option(target), option.next == desired else {
+                throw SallyError("That click would not produce the requested state. Check the control again.")
+            }
+            move.outcome = ControlOutcome(subject: option.subject, desired: desired)
+        }
+        return move
     }
 }

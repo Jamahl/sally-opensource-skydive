@@ -27,7 +27,7 @@ public struct ScreenIntent: Sendable {
         guard !raw.contains(#/\b(?:and|then|or|except|instead|actually|never|cancel|not|don['’]t|wait|without|app|application|website|window|screen|display|folder|file|first|second|third|last|next|previous|above|below|left|right)\b/#),
               !raw.contains(#/\b(?:in|on|under|from|by|beside) /#) else { return nil }
         switch actions?.first {
-        case .click where click && spoken: break
+        case .click(let name) where click && spoken && ControlColour(name) == nil: break
         case .launch(let name) where !click:
             guard SpokenApp.alias(name) == nil,
                   (try? SpokenApp.resolve(name, among: Array(Set(apps())), allowCorrection: false)) == nil else { return nil }

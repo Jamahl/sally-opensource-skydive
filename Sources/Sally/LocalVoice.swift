@@ -4,6 +4,13 @@ import Foundation
 actor LocalVoice {
     static let liquid = LocalVoice("Liquid")
     static let gemma = LocalVoice("Gemma")
+    private static let gemmaFolder = URL.applicationSupportDirectory.appendingPathComponent("Sally/Models/Gemma", isDirectory: true)
+    private static let weights = gemmaFolder.appendingPathComponent("gemma-4-E2B_q4_0-it.gguf").path
+    private static let projector = gemmaFolder.appendingPathComponent("gemma-4-E2B-it-mmproj.gguf").path
+    static var gemmaInstalled: Bool {
+        [weights, projector].allSatisfy { FileManager.default.isReadableFile(atPath: $0) }
+    }
+
     private let name: String
     private init(_ name: String) { self.name = name }
     private var isGemma: Bool { name == "Gemma" }
@@ -39,7 +46,7 @@ actor LocalVoice {
         let common = ["--host", "127.0.0.1", "--port", String(port), "-c", "4096", "--seed", "42",
                             "--temp", "0"]
         server.arguments = common + (isGemma
-            ? ["-m", "gemma-4-E2B_q4_0-it.gguf", "--mmproj", "gemma-4-E2B-it-mmproj.gguf", "--no-webui", "--reasoning", "off", "-np", "1",
+            ? ["-m", Self.weights, "--mmproj", Self.projector, "--no-webui", "--reasoning", "off", "-np", "1",
                "--api-key", key, "--no-cache-prompt", "--cache-ram", "0"]
             : ["-m", suffix, "-mm", "mmproj-" + suffix, "-mv", "vocoder-" + suffix,
                             "--tts-speaker-file", "tokenizer-" + suffix])

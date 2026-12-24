@@ -209,6 +209,9 @@ struct PlannerPrompt {
             if tool == .arrange, transfer {
                 return "To move the window to the requested display return tool arrange, id 0, value exactly transfer. Otherwise ask which window."
             }
+            if tool == .click, request.screen.controls.contains(where: { ControlOutcome.Option($0) != nil }) {
+                return "click current control by id. For state changes put the intended result in value (on/off for checkbox or switch, expanded/collapsed for disclosure, visible/hidden for Show/Hide, selected for tab/radio). Report the desired state even if already satisfied. Sally will skip unnecessary clicks. Other clicks use empty value."
+            }
             return tool.instruction
         }
         system = """

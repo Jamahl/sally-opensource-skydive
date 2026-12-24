@@ -166,7 +166,7 @@ import SallyCore
                 try await SystemControls.bluetooth(enabled, pid: target.pid)
                 evidence = "Bluetooth state verified"
             case .scroll(let direction):
-                try grid.scroll(direction)
+                try await grid.scroll(direction, in: target)
             case .shortcut(let keys):
                 guard window.snapshot.focused == live.snapshot.focused else { throw SallyError("Keyboard focus changed.") }
                 if keys == "return" { try await target.execute(.fieldReturn) }

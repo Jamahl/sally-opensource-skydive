@@ -1,8 +1,35 @@
 import Foundation
+import CoreGraphics
 @testable import SallyCore
 import Testing
 
 @Suite struct ParserTests {
+    @Test func blueInkOnLightAndDarkButtons() throws {
+        let blue = try #require(ControlColour("blue icon"))
+        let context = try #require(CGContext(data: nil, width: 64, height: 64, bitsPerComponent: 8,
+            bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        for background: CGFloat in [0, 1] {
+            context.setFillColor(gray: background, alpha: 1)
+            context.fill(CGRect(x: 0, y: 0, width: 64, height: 64))
+            context.setFillColor(red: 0, green: 0.45, blue: 1, alpha: 1)
+            context.fill(CGRect(x: 56, y: 56, width: 8, height: 8))
+            let badge = try #require(context.makeImage())
+            #expect(!blue.matches(badge))
+            context.fillEllipse(in: CGRect(x: 15, y: 15, width: 34, height: 34))
+            let icon = try #require(context.makeImage())
+            #expect(blue.matches(icon))
+            #expect(ControlColour("red icon")?.matches(icon) == false)
+        }
+    }
+
+    @Test func colourTargets() {
+        #expect(Commands.parseSpeech("click on the blue icon") == [.click("blue icon")])
+        #expect(Commands.parseSpeech("click the blue icon on the right") == [.click("blue icon on the right")])
+        #expect(Commands.parseSpeech("tap the green button") == [.click("green button")])
+        #expect(Commands.parseSpeech("type click the blue icon") == [.type("click the blue icon")])
+        #expect(Commands.parseSpeech("click the gear icon") == [.click("gear")])
+    }
+
     @Test func telegramDrafts() {
         let text = "what is the profit and loss for each position"
         let expected = [Action.telegramDraft(text)]
@@ -119,7 +146,11 @@ import Testing
         #expect(Commands.parse("Could you please switch to Chrome?") == [.launch("Chrome")])
         #expect(Commands.parse("open example dot com") == [.visit("https://example.com")])
         #expect(Commands.parse("Go to http://localhost:8080/Test") == [.visit("http://localhost:8080/Test")])
-        #expect(Commands.parse("scroll down") == [.scroll("down")])
+        for phrase in ["scroll down", "scroll down on the browser", "scroll the page down", "scroll down in this webpage"] {
+            #expect(Commands.parseSpeech(phrase) == [.scroll("down")])
+        }
+        #expect(Commands.parseSpeech("scroll the browser up") == [.scroll("up")])
+        #expect(Commands.parseSpeech("type scroll down") == [.type("scroll down")])
         #expect(Commands.parse("click on Save Changes") == [.click("Save Changes")])
         #expect(Commands.parse("click the Continue button") == [.click("Continue")])
         #expect(Commands.parse("open new tab") == [.shortcut("command t")])

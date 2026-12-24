@@ -51,7 +51,13 @@ extension GoalRequest {
         !goal.contains(#/(?i)\b(and then|then|click|fill|enter|type|submit|write)\b/#)
     }
 
+    // A persistent behaviour is a setting, even when it concerns playback.
+    private var automaticBehavior: Bool {
+        goal.contains(#/(?i)\b(auto[ -]?play|automatically|by (?:itself|themselves)|every time)\b/#)
+    }
+
     var playbackRequest: Bool {
+        !automaticBehavior &&
         goal.contains(#/(?i)\b(playing|play|resume|pause|unpause)\b/#) &&
         !goal.contains(#/(?i)\b(and|then|before|after|click|tap|select|type|write|search|find)\b/#)
     }
@@ -110,6 +116,7 @@ extension GoalRequest {
             case .doubleClick: return !screen.controls.isEmpty && goal.contains(#/(?i)\bdouble[ -]?click\b/#)
             case .inspect: return !image
             case .focus, .fill: return screen.controls.contains { $0.role == "field" }
+            case .playback: return !automaticBehavior
             case .click: return !screen.controls.isEmpty
             case .article, .findInPage, .overlay, .editAddress: return browser
             case .copyParagraph: return goal.contains(#/(?i)\b(copy|clipboard)\b/#)

@@ -44,7 +44,7 @@ extension Commands {
         static let dot = #/(?i) dot /#
         static let appName = #/[\p{L}\p{N}][\p{L}\p{N} +&'’_-]{0,79}/#
         static let focus = #/(?i)focus (?:on )?(?:the )?(.+?)(?: field)?/#
-        static let scroll = #/scroll (up|down|left|right)(?: please)?/#
+        static let scroll = #/scroll (?:(?:the |this )?(?:page|browser|web ?page) )?(up|down|left|right)(?: (?:on|in) (?:this |the )?(?:page|browser|web ?page))?(?: please)?/#
         static let cursorLink = #/(?:click(?: on)?|open|follow|select|tap(?: on)?) (?:the |this |that )?(?:link|hyperlink|headline|article) (?:under(?:neath)? (?:the |my )?(?:mouse |mouse's )?(?:cursor|pointer|mouse)|(?:at |where )(?:the |my )?(?:mouse )?(?:cursor|pointer|mouse)(?: is(?: hovering| pointing)?(?: at| over)?)?|(?:that )?(?:i am|i'm|i’m) (?:hovering (?:over|on)|pointing (?:at|to))|here)(?: please)?/#
         static let pointer = #/(?:(double|right|left|single)[ -])?click(?: (?:the |my )?mouse| (?:right )?here| (?:on )?(?:right |exactly )?(?:where|at|(?:(?:what|whatever)(?: is|'s|’s) )?under|wherever) (?:the |my |your )?(?:mouse )?(?:pointer|cursor|mouse)(?: is(?: (?:right )?now| pointing(?: at)?| hovering)?)?| (?:on )?(?:where|what) (?:i am|i'm|i’m) (?:pointing|hovering)(?: at)?)?(?: please)?/#
         static let drag = #/drag (.+?) to (.+)/#
@@ -451,6 +451,8 @@ extension Commands {
             if let number = cell(match.2) { return .grid("\(match.1) \(number)") }
             if match.2.allSatisfy(\.isNumber) { return nil }
         }
+        if let match = lower.wholeMatch(of: #/(?:click|tap|press) (?:on )?(?:the |that |this )?([a-z]+ (?:icon|button)(?: (?:on |at )?(?:the )?(?:left|right|top|bottom))?)(?: please)?/#),
+           ControlColour(String(match.1)) != nil { return .click(String(match.1)) }
         if let match = line.wholeMatch(of: Phrase.click) {
             return .click(String(match.1))
         }

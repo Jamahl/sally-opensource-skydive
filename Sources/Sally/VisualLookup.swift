@@ -19,7 +19,9 @@ extension Target {
         guard try lookup.match(await LiveWindow.pixels(self, frame: bounds), frame: bounds) == index else {
             throw ControlError("The symbol changed. Name it again.")
         }
-        return try controls.pressIcon(lookup, index: index, state: state)
+        return try controls.pressIcon(lookup, index: index, state: state) {
+            try Self.validateClick($0, requested: lookup.request.name)
+        }
     }
 
     func previewHit(_ lines: [(text: String, frame: CGRect)], name: String) async throws -> VisibleControl? {

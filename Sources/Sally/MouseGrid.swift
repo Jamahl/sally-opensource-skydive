@@ -80,6 +80,13 @@ final class MouseGrid {
         try click(command, at: point)
     }
 
+    func scroll(_ direction: String, in target: Target) async throws {
+        try checkAccess()
+        if try await target.pageBrowser(direction) { return }
+        guard Target.foreground?.processIdentifier == target.pid else { throw SallyError("Focus changed before scrolling.") }
+        try scroll(direction)
+    }
+
     func scroll(_ direction: String) throws {
         try checkAccess()
         let delta: (Int32, Int32)
