@@ -37,7 +37,7 @@ public struct VoiceWorkflow: Identifiable, Codable, Equatable, Sendable {
             }
             if let actions = Commands.parseSpeech(flow.phrase), actions.contains(where: { action in
                 switch action {
-                case .stop, .confirm, .cancel, .cancelPrompt, .help, .type, .input: return true
+                case .stop, .confirm, .cancel, .pressPrompt, .help, .type, .input: return true
                 default: return false
                 }
             }) { throw SallyError("This phrase is reserved for dictation or session commands.") }

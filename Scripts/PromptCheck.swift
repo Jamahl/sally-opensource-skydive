@@ -21,7 +21,8 @@ import SallyCore
         }
         for phrase in ["close devon notification", "close that Antigravity notification", "close that anti gravity notification",
                        "press cancel on the screen", "clear that notification", "clear the Devin notification",
-                       "press cancel on that notification", "press cancel on that notifcation"] {
+                       "press cancel on that notification", "press cancel on that notifcation",
+                       "press cancel on the notification for the app update", "press cancel on the Devin update notification"] {
             print("Testing", phrase)
             try await check(phrase)
         }
@@ -35,15 +36,19 @@ import SallyCore
         defer { if child.isRunning { child.terminate() } }
         try await Task.sleep(for: .seconds(1))
         guard child.isRunning, let actions = Commands.parseSpeech(phrase), actions.count == 1,
-              let action = actions.first, PromptCancel.handles(action)
+              let action = actions.first, PromptPress.handles(action)
         else { throw SallyError("Fixture or parser unavailable.") }
         if phrase.contains("Devin") {
             do {
-                _ = try await PromptCancel.resolve(.dismissNotification("unrelated"), onlyOwner: child.processIdentifier)
+                _ = try await PromptPress.resolve(.dismissNotification("unrelated"), onlyOwner: child.processIdentifier)
                 throw SallyError("Dismissed the wrong app.")
             } catch let error as SallyError where error.localizedDescription.hasPrefix("No matching") {}
+            do {
+                _ = try await PromptPress.resolve(.pressPrompt("cancel", in: "unrelated"), onlyOwner: child.processIdentifier)
+                throw SallyError("Pressed Cancel for the wrong app.")
+            } catch is PromptMissing {}
         }
-        _ = try await PromptCancel.resolve(action, onlyOwner: child.processIdentifier, appNames: { ["Devin", "Antigravity"] })
+        _ = try await PromptPress.resolve(action, onlyOwner: child.processIdentifier, appNames: { ["Devin", "Antigravity"] })
         for _ in 0..<20 where child.isRunning { try await Task.sleep(for: .milliseconds(25)) }
         guard !child.isRunning, child.terminationStatus == 0 else { throw SallyError("Wrong alert result.") }
         print("Verified Cancel on the floating native dialog", phrase)

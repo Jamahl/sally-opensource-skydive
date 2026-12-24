@@ -59,7 +59,15 @@ struct WindowFocus {
         }
     }
 
-    private func element() throws -> AXUIElement {
+    /// Window Server lists windows front to back.
+    static func frontmost(of ids: [CGWindowID]) -> CGWindowID? {
+        guard ids.count > 1 else { return ids.first }
+        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
+        return list?.lazy.compactMap { $0[kCGWindowNumber as String] as? CGWindowID }.first(where: ids.contains)
+    }
+
+    /// Windows of one app can share a frame. The one under a point, then the title, tells them apart.
+    private func element(at point: CGPoint? = nil) throws -> AXUIElement {
         let root = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(root, 0.25)
         let matches = (root.read("AXWindows") as? [AXUIElement] ?? []).filter {
@@ -67,8 +75,17 @@ struct WindowFocus {
             return abs(box.midX - frame.midX) < 3 && abs(box.midY - frame.midY) < 3 &&
                 abs(box.width - frame.width) < 6 && abs(box.height - frame.height) < 6
         }
-        guard matches.count == 1 else { throw SallyError("I can’t distinguish that window. Bring it forward first.") }
-        return matches[0]
+        if matches.count == 1 { return matches[0] }
+        if let point {
+            var hit: AXUIElement?
+            AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(point.x), Float(point.y), &hit)
+            if let hit, let window = matches.first(where: { $0 == hit || $0 == asElement(hit.read("AXWindow")) }) { return window }
+        }
+        // Window Server shortens the middle of a long title.
+        let start = title.prefix { $0 != "…" }
+        let titled = matches.filter { !start.isEmpty && ($0.read("AXTitle") as? String)?.hasPrefix(start) == true }
+        guard titled.count == 1 else { throw SallyError("I can’t distinguish that window. Bring it forward first.") }
+        return titled[0]
     }
 
     @MainActor static func browser(_ name: String, from source: Target) async throws -> Target {
@@ -85,7 +102,8 @@ struct WindowFocus {
         return try await activate(item.app, from: source.pid)
     }
 
-    @MainActor static func activate(_ phrase: String, from source: pid_t) async throws -> Target {
+    /// `point` is where the pointer was when a window was pointed out. The default is where it is now.
+    @MainActor static func activate(_ phrase: String, from source: pid_t, at point: CGPoint? = nil) async throws -> Target {
         let scope = DisplayReference(phrase)
         let phrase = scope?.subject ?? phrase
         var windows = try visible()
@@ -96,7 +114,7 @@ struct WindowFocus {
             windows = windows.filter { $0.screen == screen }
             guard !windows.isEmpty else { throw SallyError("No app window is visible on that display.") }
         }
-        let cursor = CGEvent(source: nil)?.location
+        let cursor = point ?? CGEvent(source: nil)?.location
         // Window Server may redact titles. Read only window titles via
         // Accessibility when the cheap app/position lookup cannot answer.
         if !phrase.isEmpty, !CGPreflightScreenCaptureAccess(), (try? select(phrase, from: windows, cursor: cursor)) == nil {
@@ -111,15 +129,15 @@ struct WindowFocus {
         // Window Server returns front to back. A display alone means its top window.
         let index = try scope != nil && phrase.isEmpty ? 0 : select(phrase, from: windows, cursor: cursor)
         let item = windows[index]
-        let element = try item.element()
+        let pointed = phrase == "under the cursor" ? cursor : nil
+        let element = try item.element(at: pointed)
         let title = element.read("AXTitle") as? String
         let changed = SallyError("Window changed. Name the window again.")
         guard let owner = NSRunningApplication(processIdentifier: item.pid),
               NSWorkspace.shared.frontmostApplication?.processIdentifier == source else { throw changed }
-        if phrase == "under the cursor" {
+        if let cursor = pointed {
             var hit: AXUIElement?
-            guard let cursor, cursor == CGEvent(source: nil)?.location,
-                  AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(cursor.x), Float(cursor.y), &hit) == .success,
+            guard AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(cursor.x), Float(cursor.y), &hit) == .success,
                   let hit, hit == element || asElement(hit.read("AXWindow")) == element else { throw changed }
         }
         if ActionPolicy.needsReview([.launch(item.app)], planned: false),
@@ -127,18 +145,54 @@ struct WindowFocus {
             throw SallyError("Name the app directly to switch to this window.")
         }
         try Task.checkCancellation()
+        let target = try await item.raise(element, of: owner)
+        guard target.identity?.title == title, try item.element(at: pointed) == element else { throw changed }
+        return target
+    }
+
+    /// Bring one verified window to the front and wait until it has focus.
+    @MainActor private func raise(_ element: AXUIElement, of owner: NSRunningApplication) async throws -> Target {
+        let changed = SallyError("Window changed. Name the window again.")
         if !owner.isActive { guard owner.activate() else { throw changed } }
         AXUIElementPerformAction(element, "AXRaise" as CFString)
-        let controls = MacControls(pid: item.pid)
+        let controls = MacControls(pid: pid)
         for _ in 0..<30 {
             try Task.checkCancellation()
-            if owner.isActive, let id = try? controls.windowIdentity(), id.element == element {
-                guard id.title == title, try item.element() == element else { throw changed }
-                return Target(owner, identity: id)
-            }
+            if owner.isActive, let id = try? controls.windowIdentity(), id.element == element { return Target(owner, identity: id) }
             try await Task.sleep(for: .milliseconds(20))
         }
         throw changed
+    }
+
+    /// A click in a window behind others may only bring it forward, so do that first.
+    /// The menu bar, Dock and notifications have no app window and need nothing.
+    @MainActor static func raise(at point: CGPoint, from source: Target) async throws -> Target {
+        let windows = try visible()
+        guard let index = windows.firstIndex(where: { $0.frame.contains(point) }),
+              windows.firstIndex(where: { $0.pid == source.pid }) != index else { return source }
+        var hit: AXUIElement?
+        var owner: pid_t = 0
+        guard AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(point.x), Float(point.y), &hit) == .success,
+              let hit, AXUIElementGetPid(hit, &owner) == .success, owner == windows[index].pid else { return source }
+        return try await activate("under the cursor", from: source.pid, at: point)
+    }
+
+    @MainActor func raise() async throws -> Target {
+        guard let owner = NSRunningApplication(processIdentifier: pid) else { throw SallyError("That app closed.") }
+        return try await raise(element(), of: owner)
+    }
+
+    /// Read a window that isn't in front. The caller must raise it before acting.
+    func map() throws -> ScreenMap {
+        let element = try element()
+        try MacControls(pid: pid).enablePageAccess()
+        return try ScreenMap(WindowIdentity(element: element, title: element.read("AXTitle") as? String,
+                                            document: element.read("AXDocument") as? String), budget: 0.6)
+    }
+
+    /// Nothing covers this window at the point.
+    func isVisible(at point: CGPoint, among windows: [Self]) -> Bool {
+        windows.first { $0.frame.contains(point) }.map { $0.pid == pid && $0.frame == frame && $0.title == title } == true
     }
 }
 

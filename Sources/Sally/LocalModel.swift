@@ -10,6 +10,7 @@ import SallyCore
     private var loading: Task<Void, Never>?
     private var routerLoading: Task<Void, Never>?
     private var visionReady = false
+    private var visionLoading: Task<Void, Never>?
     @Published private(set) var routerReady = false
 
     func start() {
@@ -29,9 +30,66 @@ import SallyCore
             // Ollama evicts smaller models to fit Glimmer, so load them after it.
             warmRouter()
             guard ready else { return }
-            visionReady = (try? await client.warmVisionRouter()) != nil
-            if !visionReady { NSLog("Sally optional visual routing unavailable") }
+            warmVision()
         }
+    }
+
+    private func warmVision() {
+        guard visionLoading == nil else { return }
+        visionLoading = Task {
+            defer { visionLoading = nil }
+            visionReady = (try? await client.warmVisionRouter()) != nil
+            if !visionReady, !Task.isCancelled { NSLog("Sally optional visual routing unavailable") }
+        }
+    }
+
+    /// Find what the speaker described: in this window, then in other visible windows on every
+    /// display, then by meaning. Nothing off screen can be returned.
+    func find(_ reference: ScreenReference, from target: Target, byMeaning: Bool) async throws -> Target.Sighting? {
+        var front = try await target.map()
+        if let thing = try front.find(reference, app: target.name) { return .init(thing: thing, window: nil) }
+        if front.things.count + front.texts.count < 12, CGPreflightScreenCaptureAccess(),
+           let bounds = try? await target.frame(), let image = try? await LiveWindow.capture(target, frame: bounds, forCaption: true) {
+            front.read(try await Self.lines(image, frame: bounds))
+            if let thing = try front.find(reference, app: target.name) { return .init(thing: thing, window: nil) }
+        }
+        let windows = try WindowFocus.visible()
+        for window in windows.dropFirst().prefix(8) {
+            guard let map = try? await Self.map(window), let thing = try? map.find(reference, app: window.app, scrolling: false),
+                  window.isVisible(at: CGPoint(x: thing.frame.midX, y: thing.frame.midY), among: windows) else { continue }
+            return .init(thing: thing, window: window)
+        }
+        guard byMeaning, ready else { return nil }
+        // Titles carry meaning. Short button captions already had their chance to match.
+        let shown = front.things.filter { !$0.hidden }
+        let items = Array((shown.filter(\.item.titled) + shown.filter { !$0.item.titled } + front.things.filter { $0.hidden && $0.item.titled }).prefix(40))
+        guard !items.isEmpty, let index = try await client.selectReference(reference.phrase, items: items.map {
+            String($0.item.name.prefix(110)) + ($0.item.nearby.isEmpty ? "" : " (" + $0.item.nearby.prefix(60) + ")")
+        }) else { return nil }
+        return .init(thing: items[index], window: nil)
+    }
+
+    /// A button beside the text that was described, such as an update notice inside a background window.
+    func findButton(_ button: String, near description: String) async throws -> Target.Sighting? {
+        guard !description.isEmpty else { return nil }
+        let windows = try WindowFocus.visible()
+        for window in windows.prefix(8) {
+            guard let map = try? await Self.map(window) else { continue }
+            for thing in map.things where thing.role == "button" && !thing.hidden &&
+                ScreenReference.tokens(thing.item.name) == ScreenReference.tokens(button) &&
+                window.isVisible(at: CGPoint(x: thing.frame.midX, y: thing.frame.midY), among: windows) {
+                let area = thing.frame.insetBy(dx: -420, dy: -140)
+                let beside = map.texts.filter { area.contains($0.frame) }.map(\.item.name).joined(separator: " ")
+                if VisibleBanner.fit(description, beside) ?? 0 > 0 { return .init(thing: thing, window: window) }
+            }
+        }
+        return nil
+    }
+
+    private nonisolated static func map(_ window: WindowFocus) async throws -> ScreenMap { try window.map() }
+
+    private nonisolated static func lines(_ image: Data, frame: CGRect) async throws -> [(text: String, frame: CGRect)] {
+        try ScreenLayout.recognizedLines(image: image, frame: frame, accurate: true)
     }
 
     func warmRouter() {
@@ -65,7 +123,7 @@ import SallyCore
         return request.quickAction(step)
     }
 
-    func shutdown() { screen.stop(); loading?.cancel(); routerLoading?.cancel() }
+    func shutdown() { screen.stop(); loading?.cancel(); routerLoading?.cancel(); visionLoading?.cancel() }
 
     func describeDisplay(_ question: String, target: Target) async throws -> String {
         guard ready else { throw SallyError("Glimmer isn’t ready. Check Sally Setup.") }
@@ -109,7 +167,9 @@ import SallyCore
         switch action {
         case .click, .webLink:
             routing = visionReady ? Task {
-                prediction.route = try? await client.visionRoute(command)
+                do { prediction.route = try await client.visionRoute(command) }
+                // Ollama unloads an idle model, and a short request can't wait for it to load again.
+                catch { if !Task.isCancelled { warmVision() } }
             } : nil
         default: routing = nil
         }

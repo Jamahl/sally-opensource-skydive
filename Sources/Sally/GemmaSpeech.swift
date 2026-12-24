@@ -120,7 +120,7 @@ import Synchronization
         return gemma
     }
 
-    private static func samples(_ buffers: [AVAudioPCMBuffer]) -> [Float]? {
+    static func samples(_ buffers: [AVAudioPCMBuffer]) -> [Float]? {
         guard let source = buffers.first?.format,
               let dest = AVAudioFormat(standardFormatWithSampleRate: 16000, channels: 1),
               let converter = AVAudioConverter(from: source, to: dest) else { return nil }

@@ -12,7 +12,7 @@ enum Phase: Equatable {
 private extension Action {
     var isAppScoped: Bool {
         switch self {
-        case .telegramDraft, .folder, .desktop(.spotifyPlaylist), .desktop(.player), .desktop(.browserWindow): true
+        case .telegramDraft, .folder, .desktop(.spotifyPlaylist), .desktop(.player), .desktop(.browserWindow), .pressPrompt: true
         case .launch: true
         default: false
         }
@@ -36,7 +36,14 @@ private extension Action {
     var onHelp: () -> Void = {}
     private let speech = SpeechEngine()
     private let gemma = GemmaSpeech()
-    func waitForSpeechShutdown() async { await gemma.waitForShutdown() }
+    private let second = SecondListener()
+    /// Final speech waits here in order while an unclear command is heard again.
+    private var finals = [(heard: Heard, lastVoice: ContinuousClock.Instant?, clip: SecondListener.Clip?)]()
+    private var recheck: Task<Void, Never>?
+    func waitForSpeechShutdown() async {
+        await gemma.waitForShutdown()
+        await second.waitForShutdown()
+    }
     private var preparingDictation = false
     private var work: Task<Void, Never>?
     // True during inference and observation. Native action sequences stay ordered.
@@ -47,7 +54,10 @@ private extension Action {
     private var pending: (actions: [Action], target: Target)?
     private var dictation: (target: Target, field: InputDestination, format: String?)?
     @Published private(set) var draft = ""
-    private var queued = [String]()
+    private var queued = [(text: String, points: [CGPoint])]()
+    /// Followed only while listening and never saved.
+    private var trail = PointerTrail()
+    private var following: Task<Void, Never>?
     private var timing: CommandTimer?
     private let log = CommandLog()
     private var typedTarget: Target?
@@ -112,12 +122,12 @@ private extension Action {
         }
         speech.onPartial = { [weak self] text in
             guard let self, self.listening, self.phase != .typing else { return }
-            self.handleSpeech(text, final: false)
+            self.handlePartial(text)
         }
         speech.onCommand = { [weak self] text in
             guard let self, self.listening, self.phase != .typing else { return }
-            let command = self.gemma.finish(text)
-            self.handleSpeech(command, final: true)
+            self.finals.append((Heard(text: self.gemma.finish(text), pointed: self.speech.pointed), self.speech.lastVoice, self.second.take()))
+            self.handleFinals()
         }
         speech.onError = { [weak self] error in
             self?.stop()
@@ -131,25 +141,60 @@ private extension Action {
         spokenTarget = nil
     }
 
-    private func handleSpeech(_ text: String, final: Bool) {
+    private func handlePartial(_ text: String) {
+        if dictation != nil || preparingDictation { partial = text; return }
+        let command = Commands.afterWake(text) ?? text
+        if case .message = phase, !command.isEmpty { prepareForInput() }
+        partial = command
+        prepare(command)
+    }
+
+    private func handleFinals() {
+        while recheck == nil, !finals.isEmpty {
+            let final = finals.removeFirst()
+            let command = Commands.afterWake(final.heard.text) ?? final.heard.text
+            guard let clip = final.clip, needsRecheck(command) else {
+                handleSpeech(final.heard, lastVoice: final.lastVoice)
+                continue
+            }
+            recheck = Task {
+                let better = await second.recheck(command, in: clip, apps: Launcher.appNames())
+                guard !Task.isCancelled else { return }
+                recheck = nil
+                handleSpeech(better ?? final.heard, lastVoice: final.lastVoice)
+                handleFinals()
+            }
+        }
+    }
+
+    /// Dictation, answers to Sally's questions and the user's own phrases keep Apple's words.
+    private func needsRecheck(_ command: String) -> Bool {
+        dictation == nil && !preparingDictation && pending == nil && choices == nil && tabChoices == nil && !command.isEmpty &&
+            VoiceWorkflow.match(command) == nil && RecentCommands.control(command) == nil &&
+            SecondOpinion.isDoubtful(command, apps: Launcher.appNames)
+    }
+
+    private func dropFinals() {
+        recheck?.cancel()
+        recheck = nil
+        finals = []
+    }
+
+    private func handleSpeech(_ heard: Heard, lastVoice: ContinuousClock.Instant?) {
+        let text = heard.text
         // Dictated text never enters the command queue, even during field lookup.
         if dictation != nil || preparingDictation {
-            if !final { partial = text; return }
             partial = ""
             if dictation != nil { handleDictation(text) }
-            else if queued.count < 12 { queued.append(text) }
+            else if queued.count < 12 { queued.append((text, [])) }
             else { reset() }
             return
         }
         let command = Commands.afterWake(text) ?? text
         if case .message = phase, !command.isEmpty { prepareForInput() }
-        if final {
-            if command.isEmpty { clearSpeech(); return }
-            handleCommand(command, heard: speech.lastVoice)
-        } else {
-            partial = command
-            prepare(command)
-        }
+        if command.isEmpty { clearSpeech(); return }
+        let points = heard.pointed.compactMap { trail.point(at: $0) }
+        handleCommand(command, heard: lastVoice, points: points.count == heard.pointed.count ? points : [])
     }
 
     // Chrome prepares character bounds asynchronously. Start that work as
@@ -179,19 +224,28 @@ private extension Action {
                 try await speech.start(vocabulary: triggers + apps)
                 try Task.checkCancellation()
                 work = nil
-                if GemmaSpeech.enabled, let resources = GemmaSpeech.resources {
-                    gemma.start(resources: resources)
-                    speech.onAudio = { [weak self] audio, level in
-                        guard let self else { return }
-                        guard self.phase == .listening, self.dictation == nil, !self.preparingDictation else {
-                            self.gemma.reset()
-                            return
-                        }
-                        self.gemma.observe(audio, level: level, partial: self.partial)
+                second.start()
+                let checksSearches = GemmaSpeech.enabled
+                if checksSearches, let resources = GemmaSpeech.resources { gemma.start(resources: resources) }
+                speech.onAudio = { [weak self] audio, level, began in
+                    guard let self else { return }
+                    guard self.phase != .typing, self.dictation == nil, !self.preparingDictation else {
+                        self.gemma.reset()
+                        self.second.reset()
+                        return
                     }
+                    self.second.observe(audio, level: level, at: began)
+                    guard checksSearches else { return }
+                    if self.phase == .listening { self.gemma.observe(audio, level: level, partial: self.partial) }
+                    else { self.gemma.reset() }
                 }
                 listening = true
                 lastSignal = .now
+                followPointer()
+                // Other visible apps can be named or pointed at too, and some take seconds to describe themselves.
+                Task.detached(priority: .utility) {
+                    for pid in Set(((try? WindowFocus.visible()) ?? []).map(\.pid)) { try? MacControls(pid: pid).enablePageAccess() }
+                }
                 signalCheck = Task { [weak self] in
                     while !Task.isCancelled {
                         do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
@@ -214,13 +268,26 @@ private extension Action {
         }
     }
 
+    private func followPointer() {
+        following = Task { [weak self] in
+            while !Task.isCancelled {
+                if let point = CGEvent(source: nil)?.location { self?.trail.add(point, at: CACurrentMediaTime()) }
+                do { try await Task.sleep(for: .seconds(PointerTrail.interval)) } catch { return }
+            }
+        }
+    }
+
     func stop() {
+        following?.cancel()
+        following = nil
+        trail = PointerTrail()
         expiry?.cancel()
         recent = RecentCommands()
         lastBanner = nil
         model.screen.stop()
         speech.onAudio = nil
         gemma.stop()
+        second.stop()
         speech.stop()
         grid.hide()
         listening = false
@@ -232,6 +299,7 @@ private extension Action {
     }
 
     func reset() {
+        dropFinals()
         tabChoices = nil
         choices = nil
         remember(nil)
@@ -264,6 +332,7 @@ private extension Action {
 
     func beginTyping() {
         if phase == .typing { reset(); return }
+        dropFinals()
         prepareForInput()
         typedTarget = currentTarget()
         preparePage(typedTarget)
@@ -309,7 +378,8 @@ private extension Action {
         }
     }
 
-    private func handleCommand(_ text: String, target: Target? = nil, heard: ContinuousClock.Instant? = nil, typed: Bool = false) {
+    private func handleCommand(_ text: String, target: Target? = nil, heard: ContinuousClock.Instant? = nil, typed: Bool = false,
+                               points: [CGPoint] = []) {
         let received = ContinuousClock.now
         partial = ""
         let raw = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -387,7 +457,7 @@ private extension Action {
                         return identity.contextKey
                     }, visibleApps: { (try? WindowFocus.visible().map(\.app)) ?? [] }, installedApps: Launcher.appNames,
                     supportsSpan: { TextSpan($0) != nil })
-                direct = result.actions
+                direct = result.actions.map { Pointing.aim($0, at: points) }
                 intent = result.screen
             } catch {
                 prepareForInput()
@@ -396,17 +466,17 @@ private extension Action {
             }
         }
         if workflow == nil, direct?.count == 1, let action = direct?.first,
-           PromptCancel.handles(action) {
+           PromptPress.handles(action), !ActionPolicy.needsReview([action], planned: false) {
             prepareForInput()
             grid.hide()
             phase = .busy("Checking visible alerts", Commands.describe(action))
             work = Task {
                 do {
-                    let message = try await PromptCancel.resolve(action)
+                    let message = try await answerPrompt(action)
                     try Task.checkCancellation()
                     recent.record(action, app: "macOS", pid: 0)
                     scheduleExpiry()
-                    show("Dismissed", message, duration: 1.8)
+                    show("Done", message, duration: 1.8)
                 } catch { handleFailure(error) }
             }
             return
@@ -429,7 +499,7 @@ private extension Action {
                 show("Stopped", "Too many pending commands. Try a shorter sequence.", error: true)
                 return
             }
-            queued.append(raw)
+            queued.append((raw, points))
             return
         }
         if interrupt || pending != nil { queued.removeAll() }
@@ -512,10 +582,12 @@ private extension Action {
                     } else {
                         do {
                             try await execute(direct, from: active, chosenTab: chosenTab)
-                        } catch let missing as AppNotFound where workflow == nil && direct.count == 1 && model.ready {
+                        } catch let missing as AppNotFound where workflow == nil && direct.count == 1 {
                             // A known application target failing to launch is not an unknown intent.
                             guard case .launch = direct[0] else { throw missing }
                             try await check(active)
+                            if !noWindow, try await openReference(input, from: active, byMeaning: true) { return }
+                            guard model.ready else { throw missing }
                             reasoning = true
                             phase = .busy("Interpreting", input)
                             try await runGoal(input, in: active)
@@ -523,6 +595,7 @@ private extension Action {
                     }
                     return
                 }
+                if !noWindow, try await openReference(input, from: active, byMeaning: false) { return }
                 var quick = model.ready ? GoalRequest.quickIntent(input, app: active.name) : nil
                 quick?.recentCommands = recent.summaries()
                 let browser = model.routerReady && active.isBrowser ? BrowserRequest(input) : nil
@@ -656,7 +729,7 @@ private extension Action {
         }
         work = nil
         let next = queued.removeFirst()
-        handleCommand(next, target: active)
+        handleCommand(next.text, target: active, points: next.points)
         return true
     }
 
@@ -743,9 +816,9 @@ private extension Action {
                 try await target.draftTelegram(text)
             case .desktop(let task):
                 target = try await target.desktop(task)
-            case .dismissNotification:
+            case .dismissNotification, .pressPrompt:
                 phase = .busy("Checking visible alerts", Commands.describe(action))
-                dismissed = try await PromptCancel.resolve(action)
+                dismissed = try await answerPrompt(action)
             case .readNotification(let query):
                 let banner = try await NotificationControls().read(query)
                 try showBanner(banner, target: target)
@@ -862,13 +935,14 @@ private extension Action {
                     dictation = (locked, field, name)
                     finishTiming(.done)
                     phase = .dictating(field.name)
-                    while dictation != nil && !queued.isEmpty { handleDictation(queued.removeFirst()) }
+                    while dictation != nil && !queued.isEmpty { handleDictation(queued.removeFirst().text) }
                     return
                 }
             case .cursorLink:
                 grid.hide()
                 try await target.execute(action)
             case .pointer(let cmd): try grid.pointer(cmd)
+            case .point(let gesture, let points): target = try await perform(gesture, at: points, from: target)
             case .scroll(let direction): try await grid.scroll(direction, in: target)
             case .type:
                 // Bind to the window after any launch or focus change in this sequence.
@@ -908,8 +982,13 @@ private extension Action {
                     if case .webLink = action, index + 1 < actions.count || !queued.isEmpty {
                         throw SallyError("I couldn’t verify this link’s destination for the next step.")
                     }
-                    guard CGPreflightScreenCaptureAccess() else { throw miss }
                     try await check(locked)
+                    if case .click(let name) = action, let reference = ScreenReference(phrase: name),
+                       let seen = try await model.find(reference, from: locked, byMeaning: false) {
+                        target = try await press(seen, asked: name, in: locked)
+                        break
+                    }
+                    guard CGPreflightScreenCaptureAccess() else { throw miss }
                     reasoning = true
                     phase = .busy("Reading the window", Commands.describe(action))
                     try await model.resolve(action, in: locked)
@@ -956,6 +1035,61 @@ private extension Action {
         }
         let summary = actions.count == 1 ? Commands.describe(actions[0]) : "Ran \(actions.count) actions"
         show("\(target.name) · \(elapsed) execution", summary, duration: 1.8)
+    }
+
+    /// “Open the Alicia Park article” names something on screen rather than an app or a control.
+    private func openReference(_ input: String, from target: Target, byMeaning: Bool) async throws -> Bool {
+        guard let reference = ScreenReference(input) else { return false }
+        let locked = try await target.locked()
+        phase = .busy("Looking on screen", reference.phrase)
+        guard let seen = try await model.find(reference, from: locked, byMeaning: byMeaning) else { return false }
+        try await check(locked)
+        let action = Action.click(reference.phrase)
+        // Only an explicit “click” reaches the review for sending, buying or deleting.
+        guard !ActionPolicy.needsReview([action], planned: false) || seen.thing.opensPage else {
+            throw SallyError("Say “click \(reference.phrase)” to review this action.")
+        }
+        timing?.decide(.direct, [action])
+        reasoning = false
+        let owner = try await press(seen, asked: reference.phrase, in: locked)
+        record(action, in: owner, turn: UUID())
+        if !continueQueue(after: owner) { show("Opened", String(seen.thing.item.name.prefix(160)), duration: 2.5) }
+        return true
+    }
+
+    /// Act where the pointer was as “this”, “that” or “here” was spoken, or where it is now for typed commands.
+    private func perform(_ gesture: Pointing, at points: [CGPoint], from target: Target) async throws -> Target {
+        guard let point = points.first ?? CGEvent(source: nil)?.location else { throw SallyError("Couldn’t locate the pointer.") }
+        if gesture == .window { return try await WindowFocus.activate("under the cursor", from: target.pid, at: point) }
+        if gesture == .drag {
+            guard points.count == 2 else {
+                throw SallyError("Point at the item as you say “this”, then at the destination as you say “here”.")
+            }
+            try await grid.drag(from: points[0], to: points[1])
+            return target
+        }
+        let owner = try await WindowFocus.raise(at: point, from: target)
+        if gesture != .rightClick, let control = MacControls(pid: owner.pid).atPoint(point, systemWide: true) {
+            try Target.validateClick(control.label, requested: "this")
+        }
+        try grid.click(gesture == .doubleClick ? "double click" : gesture == .rightClick ? "right click" : "click", at: point)
+        return owner
+    }
+
+    private func answerPrompt(_ action: Action) async throws -> String {
+        do { return try await PromptPress.resolve(action) }
+        catch let missing as PromptMissing {
+            guard case .pressPrompt(let button, let description) = action,
+                  let seen = try await model.findButton(button, near: description), let window = seen.window else { throw missing }
+            try await window.raise().press(seen.thing, asked: button, grid: grid)
+            return "Pressed \(seen.thing.item.name) in \(window.app)."
+        }
+    }
+
+    private func press(_ seen: Target.Sighting, asked phrase: String, in target: Target) async throws -> Target {
+        let owner = try await seen.window?.raise() ?? target
+        try await owner.press(seen.thing, asked: phrase, grid: grid)
+        return owner
     }
 
     private func showBanner(_ banner: VisibleBanner, target: Target) throws {

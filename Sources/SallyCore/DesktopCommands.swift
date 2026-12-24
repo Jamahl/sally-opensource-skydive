@@ -12,12 +12,9 @@ extension Commands {
         if text.wholeMatch(of: #/(?:press|click(?: on)?|tap(?: on)?|hit|choose|select) (?:the )?cancel(?: button)? (?:on|in|for) (?:that |the |this |my )?(?:(?:system|security|authorization|authentication|password|touch id|update) )?(?:notification|alert|prompt|dialog(?:ue)?(?: box)?|pop[ -]?up|sheet|window|screen|display|monitor)(?: please)?/#) != nil ||
             text.wholeMatch(of: #/(?:press|hit) (?:the )?cancel(?: button)?(?: please)?/#) != nil ||
             text.wholeMatch(of: #/cancel (?:that |the |this |my )?(?:(?:system|security|authorization|authentication|password|touch id|update) )?(?:notification|alert|prompt)(?: please)?/#) != nil {
-            return .cancelPrompt("")
+            return .pressPrompt("cancel", in: "")
         }
-        if let named = text.wholeMatch(of: #/(?:press|click(?: on)?|tap|hit|select) (?:the )?cancel(?: button)? (?:on|in|for) (?:that |the |this )?([\p{L}\d][\p{L}\d .&'’_-]{0,63}?) (?:notification|alert|prompt|dialog|pop[ -]?up)(?: please)?/#),
-           !named.1.contains(#/\b(?:all|except|and|then|never|don't)\b/#) {
-            return .cancelPrompt(String(named.1))
-        }
+        if let prompt = promptButton(text) { return prompt }
         guard text.contains(#/\b(?:notification|banner|alert)\b/#), !isPageBanner(text) else { return nil }
         let line = text.replacing(#/,? (?:please|too|as well)$/#, with: "")
             .replacing(#/^what does (.+) say$/#, with: { "read " + $0.1 })
@@ -30,6 +27,23 @@ extension Commands {
         if match.1 == "read" { return .readNotification(query) }
         let bannerOnly = text.contains(#/\bbanner\b|\b(?:upper|top)[ -]right\b/#)
         return .dismissNotification(query, bannerOnly: bannerOnly)
+    }
+
+    /// “Press later on the notification for the app update.” Buttons on web pop-ups stay ordinary clicks,
+    /// so a dialog or pop-up counts only for Cancel or an update.
+    private static func promptButton(_ text: String) -> Action? {
+        guard let match = text.wholeMatch(of: #/(?:please )?(?:press|click(?: on)?|tap(?: on)?|hit|choose|select) (?:the )?([\p{L}\d][\p{L}\d '’]{0,39}?)(?: button)? (?:on|in|for|from) (?:that |the |this |my |a |an )?(?:([\p{L}\d][\p{L}\d .&'’_-]{0,63}?) )?(notification|alert|prompt|dialog(?:ue)?(?: box)?|pop[ -]?up|window)(?: (?:for|from|about|of|that says|saying) (?:that |the |this |my |a |an )?([\p{L}\d][\p{L}\d .&'’_-]{0,63}?))?(?: please)?/#) else { return nil }
+        let button = String(match.1)
+        let name = [match.2, match.4].compactMap { $0.map(String.init) }.joined(separator: " ")
+        guard !(button + " " + name).contains(#/\b(?:all|except|and|then|never|first|second|third|last|link|field|icon|headline|article|above|below|left|right)\b/#),
+              !name.contains(#/\b(?:don['’]t|not)\b/#) else { return nil }
+        let update = name.contains(#/\b(?:update|upgrade)\b/#)
+        switch match.3 {
+        case "notification", "alert", "prompt": break
+        case "window": guard update else { return nil }
+        default: guard update || button == "cancel" else { return nil }
+        }
+        return .pressPrompt(button, in: name)
     }
 
     // Preserve an explicit site until execution, when we know the active tab.
@@ -125,8 +139,25 @@ public struct VisibleBanner: Equatable, Sendable {
         return first
     }
 
-    public static func isDismissal(_ action: String) -> Bool {
+    /// How well a description fits everything a prompt says, or nil when it names something the prompt
+    /// doesn't mention. “App update” describes many prompts, so those words only rank them.
+    public static func fit(_ description: String, _ text: String) -> Int? {
+        let general: Set<String> = ["app", "apps", "application", "update", "updates", "updating", "upgrade", "software", "system", "security",
+            "new", "version", "available", "mac", "the", "a", "an", "that", "this", "my", "for", "of", "about", "from", "says"]
+        let words = ScreenReference.tokens(description)
+        let found = ScreenReference.found(words, in: text)
+        guard zip(words, found).allSatisfy({ $1 || general.contains($0) }) else { return nil }
+        return found.count { $0 }
+    }
+
+    /// A notification's button, such as “Install”, as macOS names its action.
+    public static func isButton(_ action: String, named button: String) -> Bool {
+        ScreenReference.tokens(String(action.prefix { !$0.isNewline })) == ["name"] + ScreenReference.tokens(button)
+    }
+
+    /// The close button on a stack is labelled Clear All and removes that one card.
+    public static func isDismissal(_ action: String, stacked: Bool) -> Bool {
         let name = action.prefix { !$0.isNewline }
-        return ["Name:Close", "Name:Dismiss", "AXDismiss", "AXClose"].contains(name)
+        return ["Name:Close", "Name:Dismiss", "AXDismiss", "AXClose"].contains(name) || (stacked && name == "Name:Clear All")
     }
 }

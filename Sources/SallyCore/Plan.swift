@@ -40,7 +40,7 @@ public struct Plan: Equatable, Sendable {
             // The model cannot confirm itself, control the session or click arbitrary pixels.
             switch action {
             case .telegramDraft, .newTabVisit, .desktop, .replaceText, .folder, .linkEffect, .findInPage, .editAddress, .chromeTab, .focusWindow, .search, .sectionLink, .dismissNotification, .dismissOverlay, .readNotification, .describeDisplay: throw invalid
-            case .findClick, .form, .setControl, .fieldReturn, .personal, .stop, .cancel, .cancelPrompt, .help, .confirm, .cursorInfo, .closeWindow, .copyParagraph, .selectParagraph, .selectText, .menu, .input, .cursorLink, .pointer, .grid: throw invalid
+            case .findClick, .form, .setControl, .fieldReturn, .personal, .stop, .cancel, .pressPrompt, .help, .confirm, .cursorInfo, .closeWindow, .copyParagraph, .selectParagraph, .selectText, .menu, .input, .cursorLink, .pointer, .point, .grid: throw invalid
             default: return action
             }
         }
@@ -158,7 +158,7 @@ public enum ActionPolicy {
         case .bluetooth: return ["Bluetooth"]
         case .menu: return ["App menus"]
         case .closeWindow: return ["Close window"]
-        case .click(let label), .findClick(let label), .setControl(let label, _):
+        case .click(let label), .findClick(let label), .setControl(let label, _), .pressPrompt(let label, _):
             let words = Set(label.lowercased().split { !$0.isLetter && !$0.isNumber && $0 != "_" }.map(String.init))
             let phrase = " " + label.lowercased().split { !$0.isLetter && !$0.isNumber && $0 != "_" }.joined(separator: " ") + " "
             return words.intersection(singleWords).union(clickPhrases.filter {
@@ -187,6 +187,7 @@ public enum ActionPolicy {
             case "command q": return ["Command Q"]
             default: return ["Other restricted shortcuts"]
             }
+        case .point(.drag, _): return ["Grid drag"]
         case .grid(let action): return action.hasPrefix("drag ") ? ["Grid drag"] : []
         case .launch(let name), .focusWindow(let name): return restrictedApp(name) ? ["Terminal and automation apps"] : []
         default: return []

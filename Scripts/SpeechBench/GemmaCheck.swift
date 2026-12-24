@@ -31,7 +31,7 @@ import SallyCore
             var finals = 0
             var lastSound = ContinuousClock.now
             speech.onPartial = { partial = $0 }
-            speech.onAudio = { audio,level in gemma.observe(audio, level:level, partial:partial) }
+            speech.onAudio = { audio,level,_ in gemma.observe(audio, level:level, partial:partial) }
             speech.onCommand = { apple in
                 finals += 1
                 let result = gemma.transcript

@@ -62,7 +62,6 @@ final class SallyApp: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard GemmaSpeech.resources != nil else { return .terminateNow }
         session.stop()
         Task {
             await session.waitForSpeechShutdown()

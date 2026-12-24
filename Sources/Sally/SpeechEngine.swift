@@ -6,9 +6,12 @@ import Synchronization
 /// All UI callbacks run on the main actor. Only finalized speech can execute a command.
 @MainActor
 final class SpeechEngine {
-    var onAudio: ((AVAudioPCMBuffer, Double) -> Void)?
+    /// Audio, its level, and the host clock time it began.
+    var onAudio: ((AVAudioPCMBuffer, Double, TimeInterval?) -> Void)?
     var onPartial: (String) -> Void = { _ in }
     var onCommand: (String) -> Void = { _ in }
+    /// When each “this”, “that” and “here” in the latest final text was spoken, in host clock seconds.
+    private(set) var pointed = [TimeInterval]()
     /// The last voiced audio before the current command.
     private(set) var lastVoice: ContinuousClock.Instant?
     var onLevel: (Double) -> Void = { _ in }
@@ -109,7 +112,8 @@ final class SpeechEngine {
         var hints = ["Techmeme", "Techmeme.com", "Open Techmeme", "Hacker News", "Stremio", "Leaderboards",
             "Google Chrome", "Sally", "Ollama", "Open Ollama", "Safari", "Finder", "Downloads folder", "ChatGPT", "Codex",
             "YouTube", "GitHub", "Reddit", "Wikipedia", "Notion", "Spotify", "Bluetooth", "Wi-Fi",
-            "newest section", "latest news", "sidebar", "address bar", "AU", "UK", "press Enter", "input box", "scroll down", "new tab"]
+            "newest section", "latest news", "sidebar", "address bar", "AU", "UK", "press Enter", "input box", "scroll down", "new tab",
+            "right click"]
         var seen = Set(hints.map { $0.lowercased() })
         for phrase in vocabulary {
             let term = phrase.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -134,7 +138,7 @@ final class SpeechEngine {
         }
         let transcriber = DictationTranscriber(
             locale: locale, contentHints: [], transcriptionOptions: [],
-            reportingOptions: [.volatileResults, .frequentFinalization], attributeOptions: []
+            reportingOptions: [.volatileResults, .frequentFinalization], attributeOptions: [.audioTimeRange]
         )
         guard let output = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber]),
               let converter = AVAudioConverter(from: input, to: output) else {
@@ -167,6 +171,7 @@ final class SpeechEngine {
         self.analyzer = analyzer
         self.continuation = continuation
         let pause = SpeechEndpoint(vocabulary: vocabulary)
+        let clock = AudioClock()
         recognition = Task { [weak self] in
             do {
                 for try await result in transcriber.results {
@@ -175,6 +180,7 @@ final class SpeechEngine {
                     pause.update(partial: result.isFinal ? nil : text)
                     if result.isFinal {
                         self.lastVoice = pause.lastVoice
+                        self.pointed = Self.pointingTimes(result.text, clock: clock)
                         if !text.isEmpty { self.onCommand(text) }
                     } else {
                         self.onPartial(text)
@@ -185,16 +191,30 @@ final class SpeechEngine {
                 self?.fail(error.localizedDescription, session: id)
             }
         }
-        return Self.makeTap(pause: pause, converter: converter, filtered: filtered, continuation: continuation) { [weak self] level, endpoint, audio in
+        return Self.makeTap(pause: pause, clock: clock, converter: converter, filtered: filtered, continuation: continuation) { [weak self] level, endpoint, audio, began in
             Task { @MainActor in
                 guard self?.session == id else { return }
                 self?.onLevel(level)
-                self?.onAudio?(audio, level)
+                self?.onAudio?(audio, level, began)
                 // A queued callback may arrive after the speaker has resumed.
                 guard endpoint, pause.consume() else { return }
                 do { try await analyzer.finalize(through: nil) }
                 catch { self?.fail(error.localizedDescription, session: id) }
             }
+        }
+    }
+
+    /// Dictation often writes “here” as “hear”.
+    private nonisolated static let pointers: Set<String> = ["this", "that", "here", "hear"]
+    nonisolated static func isPointer(_ word: String) -> Bool { pointers.contains(word.filter(\.isLetter).lowercased()) }
+
+    private static func pointingTimes(_ text: AttributedString, clock: AudioClock) -> [TimeInterval] {
+        text.runs.compactMap { run in
+            // Only a word with its own range has a trustworthy time. A phrase returned as one run doesn't
+            // say where its pauses were, so its words stay unaimed.
+            let word = text[run.range].characters.filter(\.isLetter)
+            guard isPointer(String(word)), let range = run.audioTimeRange else { return nil }
+            return clock.host(range.start.seconds + range.duration.seconds / 2)
         }
     }
 
@@ -212,14 +232,15 @@ final class SpeechEngine {
     /// The audio tap runs on AVFoundation's queue and owns its converter.
     private nonisolated static func makeTap(
         pause: SpeechEndpoint,
+        clock: AudioClock,
         converter: AVAudioConverter,
         filtered: Bool,
         continuation: AsyncThrowingStream<AnalyzerInput, Error>.Continuation,
-        update: @escaping @Sendable (Double, Bool, AVAudioPCMBuffer) -> Void
+        update: @escaping @Sendable (Double, Bool, AVAudioPCMBuffer, TimeInterval?) -> Void
     ) -> AVAudioNodeTapBlock {
         let format = converter.outputFormat
         let ratio = format.sampleRate / converter.inputFormat.sampleRate
-        return { buffer, _ in
+        return { buffer, time in
             let frames = Double(buffer.frameLength)
             guard frames > 0 else { return }
             guard let samples = buffer.floatChannelData?[0] else { return }
@@ -252,11 +273,31 @@ final class SpeechEngine {
                     if let data = channel.mData { memset(data, 0, Int(channel.mDataByteSize)) }
                 }
             }
-            if audio.frameLength > 0 { continuation.yield(AnalyzerInput(buffer: audio)) }
+            var began: TimeInterval?
+            if audio.frameLength > 0 {
+                began = clock.advance(Double(audio.frameLength) / format.sampleRate, from: time)
+                continuation.yield(AnalyzerInput(buffer: audio))
+            }
             let endpoint = pause.observe(db: db, duration: frames / buffer.format.sampleRate)
-            update(min(1, max(0, (db + 58) / 46)), endpoint, audio)
+            update(min(1, max(0, (db + 58) / 46)), endpoint, audio, began)
         }
     }
+}
+
+/// Matches positions in the recognized audio to the clock that stamps pointer samples.
+private final class AudioClock: Sendable {
+    private let state = Mutex<(heard: TimeInterval, offset: TimeInterval?)>((0, nil))
+
+    /// Returns when this audio began.
+    func advance(_ duration: TimeInterval, from time: AVAudioTime) -> TimeInterval? {
+        state.withLock { state in
+            if time.isHostTimeValid { state.offset = AVAudioTime.seconds(forHostTime: time.hostTime) - state.heard }
+            defer { state.heard += duration }
+            return state.offset.map { $0 + state.heard }
+        }
+    }
+
+    func host(_ position: TimeInterval) -> TimeInterval? { state.withLock { $0.offset.map { $0 + position } } }
 }
 
 /// Partials only tune silence detection. The recognizer still decides the final text.
@@ -275,6 +316,8 @@ final class SpeechEndpoint: Sendable {
 
     /// When the speaker was last heard. Used only to measure delay.
     var lastVoice: ContinuousClock.Instant? { detector.withLock { $0.lastVoice } }
+
+    private static let midDrag = #/(?:.+ )?(?:drag|move)(?: (?:this|that)(?: (?!to\b|over\b|here\b|hear\b)\w+)?(?: over)?(?: (?:to|onto|into|on|in))?)?/#
 
     private let launches: Set<String>
 
@@ -295,6 +338,8 @@ final class SpeechEndpoint: Sendable {
     func delay(for partial: String) -> Double {
         let text = partial.lowercased().trimmingCharacters(in: .punctuationCharacters)
         if Self.shortCommands.contains(text) { return 0.16 }
+        // The speaker is moving the pointer to the destination. “This” is often withheld until finalization.
+        if text.wholeMatch(of: Self.midDrag) != nil { return 1.8 }
         if ["paste", "enter", "google"].contains(text) { return 0.44 }
         // Queries and typed text have no natural end. A pause mid-phrase must not run half of it.
         if text.contains(Self.openEnded) || text.contains(Self.midPhrase) { return 0.65 }

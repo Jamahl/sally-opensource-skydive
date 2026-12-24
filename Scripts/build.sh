@@ -17,7 +17,11 @@ swift Scripts/Icon.swift
 iconutil -c icns work/Sally.iconset -o "$app/Contents/Resources/Sally.icns"
 cp Resources/Info.plist "$app/Contents/"
 cp Resources/Practice.html Resources/Approvals.md "$app/Contents/Resources/"
-cp "$(swift build -c release --show-bin-path)/Sally" "$app/Contents/MacOS/Sally"
+products=$(swift build -c release --show-bin-path)
+cp "$products/Sally" "$app/Contents/MacOS/Sally"
+mkdir -p "$app/Contents/Frameworks"
+ditto --noextattr --norsrc "$products/CTranscribe.framework" "$app/Contents/Frameworks/CTranscribe.framework"
+codesign --force --sign "${SALLY_SIGN_ID:--}" "$app/Contents/Frameworks/CTranscribe.framework"
 if [[ -z "${SALLY_GEMMA:-}" && -x "$HOME/Library/Application Support/Sally/Models/Gemma/runner/llama-server" ]]; then
     SALLY_GEMMA=1
 fi

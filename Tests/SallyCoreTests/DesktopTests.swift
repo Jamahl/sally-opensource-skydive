@@ -7,19 +7,46 @@ import SallyCore
         for phrase in ["Press Cancel on that notification", "Click Cancel on this prompt", "Hit the Cancel button",
                        "Can you press cancel on the Touch ID prompt?", "Click on cancel in this dialog",
                        "Press cancel on the screen", "press cancel on that notifcation", "Cancel that notification", "Press cancel on the popup."] {
-            #expect(Commands.parseSpeech(phrase) == [.cancelPrompt("")])
+            #expect(Commands.parseSpeech(phrase) == [.pressPrompt("cancel", in: "")])
         }
         #expect(Commands.parseSpeech("clear that notification") == [.dismissNotification("")])
         #expect(Commands.parseSpeech("clear the Devin notification") == [.dismissNotification("devin")])
-        #expect(Commands.parseSpeech("press Cancel on the Devin notification") == [.cancelPrompt("devin")])
+        #expect(Commands.parseSpeech("press Cancel on the Devin notification") == [.pressPrompt("cancel", in: "devin")])
         #expect(Commands.parseSpeech("click Cancel") == [.click("Cancel")])
         #expect(Commands.parseSpeech("cancel") == [.cancel])
         #expect(Commands.parseSpeech("dismiss that notification") == [.dismissNotification("")])
         #expect(Commands.parseSpeech("type press cancel on that notification") == [.type("press cancel on that notification")])
-        #expect(Commands.parseSpeech("don't press cancel on that notification") != [.cancelPrompt("")])
-        #expect(Commands.parseSpeech("click cancel subscription") != [.cancelPrompt("")])
+        #expect(Commands.parseSpeech("don't press cancel on that notification") != [.pressPrompt("cancel", in: "")])
+        #expect(Commands.parseSpeech("click cancel subscription") != [.pressPrompt("cancel", in: "")])
         #expect(Commands.parseSpeech("press cancel on that notification then open Chrome") == nil)
         #expect(throws: SallyError.self) { try Plan(modelJSON: #"{"actions":["press cancel on that notification"]}"#) }
+    }
+
+    @Test(arguments: [
+        ("press cancel on the notification for the app update", "cancel", "app update"),
+        ("press cancel on the app update notification", "cancel", "app update"),
+        ("click later on the update popup", "later", "update"),
+        ("press not now on that notification", "not now", ""),
+        ("press install on the notification about Docker", "install", "docker")
+    ])
+    func promptButtons(_ phrase: String, _ button: String, _ description: String) {
+        #expect(Commands.parseSpeech(phrase) == [.pressPrompt(button, in: description)])
+    }
+
+    @Test func promptButtonSafety() {
+        #expect(ActionPolicy.needsReview([.pressPrompt("install", in: "docker")], planned: false))
+        #expect(!ActionPolicy.needsReview([.pressPrompt("later", in: "")], planned: false))
+        // Controls inside a page's own dialog stay ordinary clicks.
+        #expect(Commands.parseSpeech("click save in the dialog") == [.click("save in the dialog")])
+        #expect(Commands.parseSpeech("don't press later on the notification") != [.pressPrompt("later", in: "")])
+    }
+
+    @Test func promptDescriptions() throws {
+        let docker = "Docker Desktop A new version is available. Install Later", mail = "Mail Couldn't connect to the server"
+        #expect(try #require(VisibleBanner.fit("app update", docker)) >= #require(VisibleBanner.fit("app update", mail)))
+        #expect(VisibleBanner.fit("docker update", mail) == nil)
+        #expect(VisibleBanner.isButton("Name:Remind Me Later\nTarget:0x0", named: "remind me later"))
+        #expect(!VisibleBanner.isButton("Name:Install\nTarget:0x0", named: "later"))
     }
 
     @Test func windowsAndRelativeClicks() {
@@ -69,10 +96,11 @@ import SallyCore
     }
 
     @Test func onlySingleDismissalActions() {
-        #expect(VisibleBanner.isDismissal("Name:Close\nTarget:0x1234"))
-        #expect(VisibleBanner.isDismissal("AXDismiss"))
+        #expect(VisibleBanner.isDismissal("Name:Close\nTarget:0x1234", stacked: false))
+        #expect(VisibleBanner.isDismissal("AXDismiss", stacked: false))
+        #expect(VisibleBanner.isDismissal("Name:Clear All\nTarget:0x0", stacked: true))
         for name in ["AXPress", "AXShowMenu", "Name:Clear All", "Name:Close All", "Name:Close Apps Before Scheduled Update", "Name:Install", "Name:Reply", "AXCancel"] {
-            #expect(!VisibleBanner.isDismissal(name))
+            #expect(!VisibleBanner.isDismissal(name, stacked: false))
         }
         #expect(!ActionPolicy.needsReview([.dismissNotification("settings")], planned: false))
         #expect(ActionPolicy.needsReview([.dismissNotification("")], planned: true))

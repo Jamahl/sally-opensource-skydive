@@ -1,6 +1,7 @@
 import AppKit
 import ApplicationServices
 import Carbon
+import Synchronization
 #if canImport(SallyCore)
 import SallyCore
 #endif
@@ -500,7 +501,7 @@ struct AuthorLookup {
             }
         }
         guard let index = found.values.first else {
-            throw ControlError("I couldn’t match a visible \(post ? "post" : "article") to \(author). Try the full name or show grid.")
+            throw VisualLookup("I couldn’t match a visible \(post ? "post" : "article") to \(author). Try the full name or show grid.")
         }
         guard found.count == 1 else { throw ControlError("Several items match \(author). Say the headline or use the grid.") }
         return index
@@ -1158,13 +1159,25 @@ struct MacControls {
 
     // Chromium exposes page contents on demand to assistive clients.
     func enablePageAccess() throws {
-        guard chromium else { return }
+        guard chromium else { return wakeElectron() }
         // Ask for the application role so Chromium exposes its native accessibility tree.
         _ = app.read("AXRole")
         if app.read("AXEnhancedUserInterface") as? Bool != true {
             try Task.checkCancellation()
             AXUIElementSetAttributeValue(app, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
         }
+    }
+
+    private static let awake = Mutex(Set<pid_t>())
+
+    /// Slack and other Electron apps describe only an empty frame until asked. The content takes
+    /// about two seconds to appear, so ask when listening starts. The flag never reads back as set.
+    private func wakeElectron() {
+        var pid: pid_t = 0
+        guard AXUIElementGetPid(app, &pid) == .success, Self.awake.withLock({ $0.insert(pid).inserted }),
+              let bundle = NSRunningApplication(processIdentifier: pid)?.bundleURL,
+              FileManager.default.fileExists(atPath: bundle.path + "/Contents/Frameworks/Electron Framework.framework") else { return }
+        AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue)
     }
 
     func scan(in window: WindowIdentity, linksOnly: Bool = false, planning: Bool = false, useCache: Bool = true,

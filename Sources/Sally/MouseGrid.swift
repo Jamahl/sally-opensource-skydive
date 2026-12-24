@@ -54,10 +54,10 @@ final class MouseGrid {
         hide()
         if parts.count == 4, parts[0] == "drag", parts[2] == "to",
            let start = Int(parts[1]), (1...36).contains(start), start != number {
-            return try await drag(from: grid.region.cell(start).center, to: target)
+            return try await drag(from: grid.region.cell(start).center, to: target, pid: nil)
         }
         if verb == "move" { return try post(mouse(.mouseMoved, target)) }
-        try click(verb, at: target)
+        try press(verb, at: target)
     }
 
     func perform(_ gesture: Gesture, from source: CGPoint, to destination: CGPoint?, pid: pid_t) async throws {
@@ -65,19 +65,31 @@ final class MouseGrid {
         guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { throw SallyError("Focus changed.") }
         switch gesture {
         case .hover: try post(mouse(.mouseMoved, source))
-        case .doubleClick: try click("double click", at: source)
-        case .rightClick: try click("right click", at: source)
+        case .doubleClick: try press("double click", at: source)
+        case .rightClick: try press("right click", at: source)
         case .drag:
             guard let destination else { throw SallyError("Choose a drop target.") }
             try await drag(from: source, to: destination, pid: pid)
         }
     }
 
+    func click(_ verb: String = "click", at point: CGPoint) throws {
+        try checkAccess()
+        hide()
+        try press(verb, at: point)
+    }
+
+    func drag(from start: CGPoint, to end: CGPoint) async throws {
+        try checkAccess()
+        hide()
+        try await drag(from: start, to: end, pid: nil)
+    }
+
     func pointer(_ command: String) throws {
         try checkAccess()
         let point = try cursor()
         hide()
-        try click(command, at: point)
+        try press(command, at: point)
     }
 
     func scroll(_ direction: String, in target: Target) async throws {
@@ -159,7 +171,7 @@ final class MouseGrid {
         event.post(tap: .cghidEventTap)
     }
 
-    private func click(_ verb: String, at point: CGPoint) throws {
+    private func press(_ verb: String, at point: CGPoint) throws {
         guard ["click", "double click", "right click"].contains(verb) else { throw SallyError("Unknown click type.") }
         let right = verb == "right click"
         let button: CGMouseButton = right ? .right : .left
@@ -173,7 +185,7 @@ final class MouseGrid {
         }
     }
 
-    private func drag(from start: CGPoint, to target: CGPoint, pid: pid_t? = nil) async throws {
+    private func drag(from start: CGPoint, to target: CGPoint, pid: pid_t?) async throws {
         let release = try mouse(.leftMouseUp, start)
         try post(mouse(.mouseMoved, start))
         try post(mouse(.leftMouseDown, start))

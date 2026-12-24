@@ -45,13 +45,16 @@ public enum Action: Equatable, Sendable {
     case input(field: String?, value: String?)
     case cursorInfo, cursorLink
     case dismissNotification(String, id: String? = nil, bannerOnly: Bool = false), readNotification(String), describeDisplay(String)
-    case cancelPrompt(String)
+    /// A button on a dialog or notification of any app, in focus or not. An empty description means the only one.
+    case pressPrompt(String, in: String)
     case dismissOverlay(String)
     case personal(ProfileKey, field: String?), playback(playing: Bool)
     case history(forward: Bool), focusWindow(String)
     case copyParagraph(Int), closeTab, closeWindow
     case selectParagraph(Int, page: Bool), selectText(String), menu(String, String)
     case pointer(String), grid(String)
+    /// Aimed by “this”, “that” or “here”. Without positions it uses the pointer as it is now.
+    case point(Pointing, at: [CGPoint] = [])
     case desktop(DesktopTask)
     case stop, confirm, cancel, help
 }
@@ -114,12 +117,13 @@ public enum Commands {
             return (value == nil ? "Dictate into " : "Enter text in ") + (field ?? "the input box")
         case .cursorLink: return "Open the link under the cursor"
         case .pointer(let verb): return "\(verb.capitalized) at the pointer"
+        case .point(let gesture, _): return gesture.rawValue + " you pointed at"
         case .grid("show"): return "Show grid"
         case .grid("hide"): return "Hide grid"
         case .grid(let command): return "Grid · \(command.capitalized)"
         case .stop: return "Stop listening"
         case .confirm: return "Confirm"
-        case .cancelPrompt(let name): return name.isEmpty ? "Press Cancel on the visible prompt" : "Press Cancel on the \(name) prompt"
+        case .pressPrompt(let button, let name): return "Press \(button.capitalized) on the " + (name.isEmpty ? "visible prompt" : name + " prompt")
         case .cancel: return "Cancel"
         case .help: return "Show commands"
         }

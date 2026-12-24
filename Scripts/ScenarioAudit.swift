@@ -28,9 +28,11 @@ import Foundation
             }
         }
         group("Pointing")
-        check([.pointer("click")], "click", "click here", "click where the mouse is", "click where my cursor is", "click at the pointer", "click on what I am pointing at", "click whatever is under my mouse", "click the mouse", "left click")
-        check([.pointer("double click")], "double click here", "double-click where my mouse is")
-        check([.pointer("right click")], "right click", "right-click here", "right click where the cursor is")
+        check([.point(.click)], "click here", "click this")
+        check([.pointer("click")], "click", "click where the mouse is", "click where my cursor is", "click at the pointer", "click on what I am pointing at", "click whatever is under my mouse", "click the mouse", "left click")
+        check([.point(.doubleClick)], "double click here")
+        check([.pointer("double click")], "double-click where my mouse is")
+        check([.pointer("right click")], "right click", "right click where the cursor is")
         check([.cursorLink], "click the link where the cursor is", "open the link under my mouse", "follow the link I'm hovering over")
         check([.cursorInfo], "what am I pointing at?", "where is my cursor?")
         check([.grid("show"), .grid("zoom 14"), .grid("click 7")], "show grid then zoom fourteen then click seven")
@@ -164,7 +166,7 @@ import Foundation
         check([.launch("Chrome"),.visit("https://techmeme.com"),.webLink(1)], "open Chrome, go to Techmeme, then click the first main link")
         check([.shortcut("command t"),.visit("https://example.com")], "open a new tab then go to example dot com")
         check([.fill("city","Perth"),.click("Preview")], "fill city with Perth then click Preview")
-        check([.pointer("click"),.type("hello")], "click here then type hello")
+        check([.point(.click),.type("hello")], "click here then type hello")
         group("Literal text and boundaries")
         for text in ["click where the mouse is", "open Chrome and click Send", "stop listening", "select all and copy it", "turn Bluetooth off", "click the first link", "copy the paragraph at the top"] {
             check([.type(text)], "dictate " + text, "type " + text)

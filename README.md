@@ -35,7 +35,10 @@ The build script signs the local app ad hoc by default. Replacing that build can
 | “Highlight the second paragraph” | Selects body text and can bring the paragraph into view. |
 | “Highlight the second sentence in the third paragraph” | Selects a text range in a supported article or editor. |
 | “Get rid of that banner” | Looks for a dismissal control on a visible overlay. |
+| “Open the Alicia Park article” | Finds the closest match on screen by title, byline, source or nearby text, in any visible window. |
+| “Press later on the app update notification” | Presses that button on a visible notification or dialog, even when its app isn't in focus. Install, delete and similar buttons ask first. |
 | “Click the link under my cursor” | Checks what is under the pointer. |
+| “Open this”, “drag that to here” | Uses where the pointer was as you said each word. Positions are kept in memory only while listening. |
 | “Scroll down” while Sally is thinking | Replaces pending reasoning once the new command is recognized. |
 
 See the [command guide](outputs/Sally-Commands.md) for dictation, shortcuts, custom phrases, and more practice pages.
@@ -43,8 +46,23 @@ See the [command guide](outputs/Sally-Commands.md) for dictation, shortcuts, cus
 ## How it works
 
 - **Speech** uses Apple's on-device DictationTranscriber. Partial speech prepares relevant context. Only finalized speech can trigger an action.
+- **Optional second listener** uses Cohere Transcribe 2 nano. When Apple's words are no command Sally knows, or name an app you don't have, Cohere hears the same audio again on this Mac. Its words are used only when they make sense and sound similar. Audio stays in memory. See [setup](#second-listener).
 - **Direct commands** use native macOS controls, Accessibility and keyboard or pointer events. These work without a model server.
 - **Optional reasoning** uses Ollama at `http://127.0.0.1:11437` with a local `muse-glimmer-1.5:latest` model. The optional browser classifier checks for specific builds of `sally-router:v2.1` or `sally-router:v1`. Model weights are excluded. See the [training notes](Training/README.md) for synthetic datasets, evaluation and the model checks.
+
+### Second listener
+
+Sally works without this model. To add it, download the 0.5 GB file and restart listening:
+
+```sh
+folder="$HOME/Library/Application Support/Sally/Models/Cohere"
+mkdir -p "$folder"
+curl -L -o "$folder/cohere-transcribe-2.0-nano-Q8_0.gguf" https://huggingface.co/handy-computer/cohere-transcribe-2.0-nano-gguf/resolve/e964315c3683c5c767418452ccce0819f455ac11/cohere-transcribe-2.0-nano-Q8_0.gguf
+shasum -a 256 "$folder/cohere-transcribe-2.0-nano-Q8_0.gguf"
+# 2afb16bce03e75f2c25aefc3dbc0eaba8734a98a6ddb3bba50147d6b6fcbcd89
+```
+
+The model is Apache 2.0. It runs in [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp) (MIT), which Swift Package Manager downloads at a pinned checksum.
 
 ### How Sally chooses an action
 

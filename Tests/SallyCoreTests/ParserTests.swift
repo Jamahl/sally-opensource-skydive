@@ -191,7 +191,7 @@ import Testing
                 [.grid("show"), .grid("zoom 14"), .grid("click 7")])
         #expect(Commands.parse("drag 7 to 12") == [.grid("drag 7 to 12")])
         #expect(Commands.parse("right click") == [.pointer("right click")])
-        #expect(Commands.parse("double click here") == [.pointer("double click")])
+        #expect(Commands.parse("double click here") == [.point(.doubleClick)])
         #expect(Commands.parse("double click twenty-six") == [.grid("double click 26")])
         #expect(Commands.parse("move to thirty six") == [.grid("move 36")])
     }
@@ -353,7 +353,7 @@ import Testing
 
 @Suite struct CursorRequests {
     @Test(arguments: ["Click on the link where the cursor is", "open the link under my cursor",
-                      "Follow the link I'm hovering over", "click this link here",
+                      "Follow the link I'm hovering over",
                       "click the link where my mouse is", "click the link under the mouse pointer"])
     func link(_ phrase: String) {
         #expect(Commands.parseSpeech(phrase) == [.cursorLink])
@@ -361,7 +361,7 @@ import Testing
     }
 
     @Test func intent() {
-        #expect(Commands.parse("click here") == [.pointer("click")])
+        #expect(Commands.parse("click here") == [.point(.click)])
         #expect(Commands.parse("type click on the link where the cursor is") == [.type("click on the link where the cursor is")])
         #expect(Commands.parse("click the link under my cursor then scroll down") == [.cursorLink, .scroll("down")])
         #expect(throws: SallyError.self) {
@@ -447,7 +447,7 @@ import Testing
 @Suite struct DirectClicks {
     @Test(arguments: ["Click where the mouse is", "click where my cursor is.", "click where the pointer is",
                       "click on where my mouse is right now", "click at the mouse pointer",
-                      "click where I'm pointing", "left click here", "click here please"])
+                      "click where I'm pointing"])
     func pointer(_ phrase: String) {
         #expect(Commands.parseSpeech(phrase) == [.pointer("click")])
     }

@@ -45,8 +45,8 @@ extension Commands {
         static let appName = #/[\p{L}\p{N}][\p{L}\p{N} +&'’_-]{0,79}/#
         static let focus = #/(?i)focus (?:on )?(?:the )?(.+?)(?: field)?/#
         static let scroll = #/scroll (?:(?:the |this )?(?:page|browser|web ?page) )?(up|down|left|right)(?: (?:on|in) (?:this |the )?(?:page|browser|web ?page))?(?: please)?/#
-        static let cursorLink = #/(?:click(?: on)?|open|follow|select|tap(?: on)?) (?:the |this |that )?(?:link|hyperlink|headline|article) (?:under(?:neath)? (?:the |my )?(?:mouse |mouse's )?(?:cursor|pointer|mouse)|(?:at |where )(?:the |my )?(?:mouse )?(?:cursor|pointer|mouse)(?: is(?: hovering| pointing)?(?: at| over)?)?|(?:that )?(?:i am|i'm|i’m) (?:hovering (?:over|on)|pointing (?:at|to))|here)(?: please)?/#
-        static let pointer = #/(?:(double|right|left|single)[ -])?click(?: (?:the |my )?mouse| (?:right )?here| (?:on )?(?:right |exactly )?(?:where|at|(?:(?:what|whatever)(?: is|'s|’s) )?under|wherever) (?:the |my |your )?(?:mouse )?(?:pointer|cursor|mouse)(?: is(?: (?:right )?now| pointing(?: at)?| hovering)?)?| (?:on )?(?:where|what) (?:i am|i'm|i’m) (?:pointing|hovering)(?: at)?)?(?: please)?/#
+        static let cursorLink = #/(?:click(?: on)?|open|follow|select|tap(?: on)?) (?:the |this |that )?(?:link|hyperlink|headline|article) (?:under(?:neath)? (?:the |my )?(?:mouse |mouse's )?(?:cursor|pointer|mouse)|(?:at |where )(?:the |my )?(?:mouse )?(?:cursor|pointer|mouse)(?: is(?: hovering| pointing)?(?: at| over)?)?|(?:that )?(?:i am|i'm|i’m) (?:hovering (?:over|on)|pointing (?:at|to)))(?: please)?/#
+        static let pointer = #/(?:(double|right|left|single)[ -])?click(?: (?:the |my )?mouse| (?:on )?(?:right |exactly )?(?:where|at|(?:(?:what|whatever)(?: is|'s|’s) )?under|wherever) (?:the |my |your )?(?:mouse )?(?:pointer|cursor|mouse)(?: is(?: (?:right )?now| pointing(?: at)?| hovering)?)?| (?:on )?(?:where|what) (?:i am|i'm|i’m) (?:pointing|hovering)(?: at)?)?(?: please)?/#
         static let drag = #/drag (.+?) to (.+)/#
         static let grid = #/(zoom|move|click|right click|double click) (?:to |on )?(?:cell )?(.+)/#
         static let ordinal = #/(?i)(?:click(?: on)?|open|follow|select|go to|tap(?: on)?) (?:the )?(?:(main|visible|page) )?([a-z]+|[0-9]+(?:st|nd|rd|th)?) (?:(main|visible|page) )?(?:link|headline|story|article|result)(?: (?:on (?:this|the) page|please))?/#
@@ -55,7 +55,7 @@ extension Commands {
         static let click = #/(?i)(?:click|tap) (?:on )?(?:the )?(?:(?:button|link|tab|icon|menu item) (?:called|labelled|labeled|that says|for) )?(.+?)(?: button| link| tab| icon)?(?: please)?/#
         static let namedButton = #/(?i)(?:press|hit) (?:the )?(.+?) button(?: please)?/#
         static let windowFocus = #/(?i)(?:focus(?: on)?|switch to|bring up|activate|go to) (?:the )?(.+?) window(?: please)?/#
-        static let windowSide = #/(?i)(?:focus(?: on)?|switch to|activate|go to) (?:the )?window (?:on (?:the )?(left|right)|under (?:the |my )?(cursor|mouse|pointer))(?: please)?/#
+        static let windowSide = #/(?i)(?:focus(?: on)?|switch to|activate|go to|bring up) (?:the )?window (?:(?:that(?: is|['’]s) )?on (?:the )?(left|right)|(?:that(?: is|['’]s) )?(?:under(?:neath)?|at|on|below) (?:the |my )?(?:mouse )?(cursor|curser|mouse|pointer)|(?:where )?(?:the |my )(?:mouse )?(?:cursor|curser|mouse|pointer) is(?: (?:on|over|at))?|(?:that )?(?:i am|i['’]m) (?:pointing (?:at|to)|hovering over))(?: please)?/#
         static let inWindow = #/(?i)(.+?) (?:in|inside|on) (?:the )?(.+?) window/#
         static let onSide = #/(?i)(.+?) (?:in|inside|on) (?:the )?window (?:on (?:the )?(left|right)|under (?:the |my )?(cursor|mouse|pointer))/#
         static let relativeReply = #/(?i)(?:no,? )?(?:i (?:meant|mean) )?(?:the )?(one (?:directly |right |just |immediately )?(?:above|below|underneath|under|over|(?:to the )?(?:left|right) of) (?:that|it|this|that one|the last one|the previous one|the one (?:i|you) (?:clicked|selected)|(?:my |the )?(?:mouse|pointer|cursor)))(?: please)?/#
@@ -255,7 +255,7 @@ extension Commands {
                 return actions + [.type(String(literal.1))]
             } else { return nil }
             switch action {
-            case .stop, .confirm, .cancel, .cancelPrompt, .help, .cursorInfo, .describeDisplay, .readNotification, .input(_, nil):
+            case .stop, .confirm, .cancel, .pressPrompt, .help, .cursorInfo, .describeDisplay, .readNotification, .input(_, nil):
                 return actions.isEmpty && separator == nil ? [action] : nil
             default:
                 actions.append(action)
@@ -367,6 +367,7 @@ extension Commands {
         let line = input.replacing(Phrase.sentenceEnd, with: "")
         let lower = line.lowercased()
         if let match = line.wholeMatch(of: Phrase.relativeReply) { return .click(String(match.1)) }
+        if let gesture = Pointing.parse(lower) { return gesture }
         if let match = line.wholeMatch(of: Phrase.windowSide) { return .focusWindow(match.1.map(String.init) ?? "under the cursor") }
         if let match = line.wholeMatch(of: Phrase.windowFocus), !["new", "a new"].contains(match.1.lowercased()) {
             return .focusWindow(String(match.1))

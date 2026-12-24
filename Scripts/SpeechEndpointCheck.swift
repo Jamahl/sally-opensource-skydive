@@ -43,7 +43,14 @@
         speak("search for the best decision models")
         precondition(!silence(0.60) && silence(0.06) && endpoint.consume())
 
-        for phrase in ["google chrome", "click Preview", "find next", "zoom in", "press enter", "paste it here", "click no"] {
+        // The pointer needs time to reach the destination, and “this” may not be reported yet.
+        for phrase in ["drag", "drag this", "move that file", "drag this over to"] {
+            speak(phrase)
+            precondition(!silence(1.70), "Premature end of \(phrase)")
+            precondition(silence(0.11) && endpoint.consume())
+        }
+
+        for phrase in ["drag this to here", "move this window to the left", "google chrome", "click Preview", "find next", "zoom in", "press enter", "paste it here", "click no"] {
             speak(phrase)
             precondition(silence(0.33) && endpoint.consume(), "Unneeded wait after \(phrase)")
         }

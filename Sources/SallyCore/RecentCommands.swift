@@ -65,6 +65,7 @@ public struct RecentCommands: Sendable {
         case .desktop(.fullScreen(let enter, _)): summary = enter ? "Entered full screen" : "Exited full screen"
         case .desktop(.browserWindow): summary = "Opened browser window"
         case .click, .findClick, .cursorLink, .pointer: summary = "Clicked a control"
+        case .point(let gesture, _): summary = gesture == .window ? "Switched window" : gesture == .drag ? "Dragged an item" : "Clicked a control"
         case .telegramDraft, .fill, .type, .input, .personal, .form: summary = "Entered text"
         case .search: summary = "Searched"
         case .visit, .browserVisit, .newTabVisit:
@@ -80,7 +81,8 @@ public struct RecentCommands: Sendable {
         case .shortcut(let key):
             summary = ["command c": "Copied selection", "command v": "Pasted", "command t": "Opened tab",
                        "command z": "Undid last edit"][key] ?? "Used a keyboard shortcut"
-        case .dismissNotification, .cancelPrompt, .dismissOverlay: summary = "Dismissed an alert"
+        case .dismissNotification, .dismissOverlay: summary = "Dismissed an alert"
+        case .pressPrompt: summary = "Answered an alert"
         case .stop, .cancel, .confirm, .help: return
         default: summary = "Used a control"
         }

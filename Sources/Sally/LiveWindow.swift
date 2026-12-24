@@ -170,8 +170,11 @@ import SallyCore
                 abs($0.frame.midX - frame.midX) < 4 && abs($0.frame.midY - frame.midY) < 4 &&
                 abs($0.frame.width - frame.width) < 8 && abs($0.frame.height - frame.height) < 8
         }
-        guard matching.count == 1, let window = matching.first else {
-            throw SallyError("Focus a single window for visual requests.")
+        // Two maximized windows of one app share a frame. The target is the focused one, which
+        // is in front, and its identity is checked again before and after the capture.
+        guard let id = WindowFocus.frontmost(of: matching.map(\.windowID)),
+              let window = matching.first(where: { $0.windowID == id }) else {
+            throw SallyError("I can’t capture this window. Bring it forward and try again.")
         }
         let config = SCStreamConfiguration()
         // Short captions can vanish at preview resolution. Preserve more text
