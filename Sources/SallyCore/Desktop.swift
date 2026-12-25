@@ -230,8 +230,7 @@ public struct FileRequest: Equatable, Sendable {
 extension GoalRequest {
     // Resolve exact names against this observation only. Ambiguity stays with the planner.
     var namedGesture: GoalStep? {
-        guard !readOnly, history.isEmpty,
-              let match = goal.wholeMatch(of: #/(?i)(?:(?:can|could|would) you )?(?:please )?(hover over|right[ -]click|double[ -]click|drag) (?:on )?(?:the )?(.+?)(?: please)?[.!?]?/#)
+        guard let match = goal.wholeMatch(of: #/(?i)(?:(?:can|could|would) you )?(?:please )?(hover over|right[ -]click|double[ -]click|drag) (?:on )?(?:the )?(.+?)(?: please)?[.!?]?/#)
         else { return nil }
         func unique(_ name: String) -> GoalControl? {
             let candidates = screen.controls.filter {

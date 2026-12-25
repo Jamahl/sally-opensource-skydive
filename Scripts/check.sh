@@ -15,7 +15,7 @@ work/checks/endpoint
 swiftc -parse-as-library Sources/SallyCore/*.swift Scripts/ScenarioAudit.swift -o work/checks/scenarios
 work/checks/scenarios --strict
 cat Sources/Sally/{ScreenRegion,MacControls,TextSpan,AppCommand,SpatialClick,IconGlyph}.swift Scripts/AXFixture.swift > work/checks/main.swift
-swiftc work/checks/main.swift -o work/checks/ax
+swiftc work/checks/main.swift Sources/SallyCore/*.swift -o work/checks/ax
 work/checks/ax
 cat Sources/Sally/{ScreenRegion,MacControls,TextSpan,AppCommand,SpatialClick,IconGlyph,AdaptiveTask}.swift Scripts/{AXFixture,AdaptiveCheck}.swift > work/checks/main.swift
 swiftc work/checks/main.swift Sources/SallyCore/*.swift -o work/checks/adaptive

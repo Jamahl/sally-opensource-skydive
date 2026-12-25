@@ -64,16 +64,29 @@ public enum ActionPolicy {
         "cancel subscription", "cancel membership", "cancel plan", "cancel order", "cancel booking",
         "cancel reservation", "cancel flight", "cancel appointment"]
 
-    public static func needsReview(_ actions: [Action], planned: Bool, request: String = "",
-                                   app: String? = nil, defaults: UserDefaults = .standard) -> Bool {
+    /// `invented` marks words or a destination that Muse supplied and the person didn't say.
+    public static func needsReview(_ actions: [Action], invented: Bool = false, app: String? = nil,
+                                   defaults: UserDefaults = .standard) -> Bool {
         let disabled = Set(defaults.stringArray(forKey: preference) ?? [])
-        return !rules(actions, planned: planned, request: request, app: app).subtracting(disabled).isEmpty
+        return !rules(actions, invented: invented, app: app).subtracting(disabled).isEmpty
     }
 
     /// Pass the app in front so text and Return get a review before they reach a shell.
-    public static func rules(_ actions: [Action], planned: Bool, request: String = "", app: String? = nil) -> Set<String> {
-        let shell: Set<String> = entersTerminal(actions, app: app) ? ["Terminal and automation apps"] : []
-        return shell.union(actionRules(actions, planned: planned, request: request))
+    /// The same rules cover direct commands and Muse's steps: ask before anything that sends, deletes, buys or can't be undone.
+    public static func rules(_ actions: [Action], invented: Bool = false, app: String? = nil) -> Set<String> {
+        var rules = actionRules(actions)
+        if entersTerminal(actions, app: app) { rules.insert("Terminal and automation apps") }
+        if invented { rules.insert("Model-generated actions") }
+        return rules
+    }
+
+    /// Doing it twice would matter, whichever reviews are switched off.
+    static func isConsequential(_ action: Action) -> Bool {
+        switch action {
+        case .shortcut("return"): false
+        case .menu(_, let title): !individualRules(.click(title)).isEmpty
+        default: !individualRules(action).isEmpty
+        }
     }
 
     /// True when a step would put text into, or press Return in, a terminal or automation app.
@@ -94,43 +107,21 @@ public enum ActionPolicy {
         return false
     }
 
-    private static func actionRules(_ actions: [Action], planned: Bool, request: String) -> Set<String> {
-        if !planned, actions.count == 2, case .launch(let name) = actions[0],
+    private static func actionRules(_ actions: [Action]) -> Set<String> {
+        if actions.count == 2, case .launch(let name) = actions[0],
            !restrictedApp(name), case .type = actions[1] { return [] }
         if actions.allSatisfy({ action in
             switch action {
-            case .desktop(.fullScreen), .desktop(.player), .desktop(.track), .desktop(.spotifyPlaylist), .desktop(.browserWindow): return !planned
-            case .desktop(.gesture(.hover, let name, _)):
-                return request.localizedCaseInsensitiveContains(name)
-            case .playback(let playing):
-                if !planned || Commands.parseSpeech(request)?.contains(action) == true { return true }
-                guard GoalRequest.quickIntent(request, app: "")?.playbackRequest == true else { return false }
-                let play = request.contains(#/(?i)\b(play|playing|resume|unpause)\b/#)
-                let pause = request.contains(#/(?i)\bpause\b/#)
-                return play != pause && playing == play
-            case .search, .history:
-                return !planned || Commands.parseSpeech(request)?.contains(action) == true
-            case .focusWindow(let name): return !planned && !restrictedApp(name)
-            case .folder(let folder):
-                return !planned || request.lowercased().contains(folder.rawValue) ||
-                    (folder == .downloads && request.contains(#/(?i)\b(download|downloaded)\b/#))
-            case .telegramDraft, .linkEffect, .findInPage, .editAddress, .chromeTab, .sectionLink, .dismissNotification, .dismissOverlay, .readNotification, .describeDisplay: return !planned
-            case .closeTab:
-                return !planned || Commands.parseSpeech(request)?.contains(.closeTab) == true
-            case .visit, .newTabVisit, .browserVisit, .scroll, .settings, .webLink, .volume: return true
-            case .launch(let name): return !restrictedApp(name)
+            case .desktop(.fullScreen), .desktop(.player), .desktop(.track), .desktop(.spotifyPlaylist), .desktop(.browserWindow),
+                 .playback, .search, .history, .folder, .closeTab, .telegramDraft, .linkEffect, .findInPage, .editAddress, .chromeTab,
+                 .sectionLink, .dismissNotification, .dismissOverlay, .readNotification, .describeDisplay,
+                 .visit, .newTabVisit, .browserVisit, .scroll, .settings, .webLink, .volume: return true
+            case .focusWindow(let name), .launch(let name): return !restrictedApp(name)
             case .shortcut(let keys): return ["command t","command n","command l","command [","command ]","command r","control tab","control shift tab","command =","command -"].contains(keys)
             default: return false
             }
         }) { return [] }
         var rules = Set<String>()
-        if planned {
-            if actions.count == 1, case .click(let label) = actions.first,
-               !label.isEmpty, request.localizedCaseInsensitiveContains(label) {
-                return individualRules(.click(label))
-            }
-            rules.insert("Model-generated actions")
-        }
         for action in actions {
             rules.formUnion(individualRules(action))
             guard actions.count > 1 else { continue }

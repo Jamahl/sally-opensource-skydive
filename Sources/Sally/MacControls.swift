@@ -1076,13 +1076,26 @@ struct MacControls {
         if browser || state.page != nil {
             state.targets = state.targets.filter { $0.label.onPage && $0.label.web?.nested != true }
         }
-        if state.panels[.dialog] != nil { state.targets.removeAll { $0.label.region != .dialog } }
+        if state.panels[.dialog] != nil, !reachesPage(state) { state.targets.removeAll { $0.label.region != .dialog } }
         if forPlanner {
             state.forPlanning = true
             state.focused = asElement(app.read("AXFocusedUIElement"))
             guard try windowIdentity() == state.window else { throw ControlError("The window changed during the scan.") }
         }
         return state
+    }
+
+    /// A web page can show a popup, such as a delivery notice, that leaves the rest of the page usable.
+    /// The page counts as covered when none of a few controls spread across it can be reached.
+    private func reachesPage(_ state: ControlSnapshot) -> Bool {
+        guard state.targets.contains(where: { $0.label.region == .dialog && $0.label.onPage }) else { return false }
+        let behind = state.targets.filter {
+            $0.label.region != .dialog && $0.label.onPage && ["link", "button"].contains($0.label.role) && $0.label.frame?.isEmpty == false
+        }
+        return stride(from: 0, to: behind.count, by: max(1, behind.count / 8)).contains { index in
+            let (label, element) = behind[index]
+            return label.frame.map { atPoint(CGPoint(x: $0.midX, y: $0.midY))?.element == element } ?? false
+        }
     }
 
     func taskValue(_ element: AXUIElement, label: ControlLabel) throws -> AnyObject? {

@@ -8,7 +8,7 @@ struct AddressEditTests {
             let actions = try #require(Commands.parseSpeech(phrase))
             guard case .editAddress(let edit) = actions.first else { Issue.record("Expected an address edit"); continue }
             #expect(actions.count == 1 && !edit.submit)
-            #expect(!ActionPolicy.needsReview(actions, planned: false))
+            #expect(!ActionPolicy.needsReview(actions))
             #expect(try edit.applying(to: "https://author.example/au/story?q=x%20y#bio") == "https://author.example/uk/story?q=x%20y#bio")
         }
     }

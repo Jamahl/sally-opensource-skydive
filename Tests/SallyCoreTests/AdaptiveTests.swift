@@ -10,8 +10,8 @@ import Testing
         #expect(Commands.parseSpeech("Find and click Leaderboards") == [.findClick("leaderboards")])
         #expect(Commands.parseSpeech("Check the Notifications checkbox") == [.setControl("notifications",true)])
         #expect(Commands.parseSpeech("Uncheck the Notifications checkbox") == [.setControl("notifications",false)])
-        #expect(ActionPolicy.rules([.findClick("Submit")], planned: false).contains("submit"))
-        #expect(ActionPolicy.rules([.setControl("agree",true)], planned: false).contains("agree"))
+        #expect(ActionPolicy.rules([.findClick("Submit")]).contains("submit"))
+        #expect(ActionPolicy.rules([.setControl("agree",true)]).contains("agree"))
         #expect(Commands.requiresFillOnly("fill my details but don't submit"))
         #expect(!Commands.isFillOnly([.form([]), .shortcut("return")]))
         #expect(!Commands.isFillOnly([.click("Submit"),.form([])]))
@@ -21,7 +21,7 @@ import Testing
     @Test(arguments: ["Press enter on the input box", "Hit return in this text field.", "press enter in the field"])
     func fieldReturn(_ phrase: String) {
         #expect(Commands.parseSpeech(phrase) == [.fieldReturn])
-        #expect(ActionPolicy.rules([.fieldReturn], planned: false).isEmpty)
+        #expect(ActionPolicy.rules([.fieldReturn]).isEmpty)
         #expect(throws: SallyError.self) { try Plan(modelJSON: #"{"actions":["\#(phrase)"]}"#) }
     }
 }

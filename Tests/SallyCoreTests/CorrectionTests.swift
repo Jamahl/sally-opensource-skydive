@@ -103,7 +103,7 @@ struct CorrectionTests {
         #expect(Commands.parseSpeech("click buy now wait no") == [.cancel])
         let send = Commands.parseSpeech("click Cancel, I mean Send")
         #expect(send == [.click("Send")])
-        #expect(ActionPolicy.needsReview(send ?? [], planned: false))
+        #expect(ActionPolicy.needsReview(send ?? []))
     }
 
     @Test func unfinishedCorrectionsGoToThePlanner() {

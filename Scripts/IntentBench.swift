@@ -96,12 +96,15 @@ import SallyCore
                     guard case .findInPage = expected else { continue }
                 }
                 let request = GoalRequest(goal: prefix + phrase, screen: scene)
+                var conversation = Conversation(screen: scene.shown())
+                try await client.read(conversation) // The app does this while the person is talking.
                 let start = ContinuousClock.now
+                conversation.ask(request.goal, screen: scene.shown(for: request.goal))
                 var prediction = "error"
                 var success = false
                 do {
-                    let step = try await client.next(request)
-                    prediction = step.tool.rawValue + " " + step.value
+                    let step = try await client.next(conversation)
+                    prediction = step.line
                     success = try request.move(for: step).action == expected
                 } catch { prediction += " " + error.localizedDescription }
                 let ms = Int((ContinuousClock.now - start) / .milliseconds(1))

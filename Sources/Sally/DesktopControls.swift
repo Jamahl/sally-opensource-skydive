@@ -209,29 +209,34 @@ extension Target {
     }
 
     // Menu labels are data. Dispatch re-discovers the enabled item by its full path.
-    func menuChoices(for goal: String) throws -> [String] {
+    /// Every enabled command in the menu bar. A browser's menus list visited pages, so they are left out.
+    func menuItems() async throws -> [String] {
         let controls = MacControls(pid: pid, expected: identity)
-        guard let bar = asElement(controls.app.read("AXMenuBar")),
+        guard !controls.browser, let bar = asElement(controls.app.read("AXMenuBar")),
               let roots = bar.read("AXChildren") as? [AXUIElement] else { return [] }
-        let tokens = Set(goal.lowercased().split { !$0.isLetter }.filter { $0.count > 2 })
-        var candidates = [(String, Int)]()
-        let deadline = ContinuousClock.now + .milliseconds(160)
+        var items = [String]()
+        let deadline = ContinuousClock.now + .milliseconds(250)
         for root in roots.dropFirst().prefix(14) {
             guard let menu = root.read("AXTitle") as? String,
                   let list = (root.read("AXChildren") as? [AXUIElement])?.first,
-                  let items = list.read("AXChildren") as? [AXUIElement] else { continue }
-            for item in items.prefix(48) {
+                  let children = list.read("AXChildren") as? [AXUIElement] else { continue }
+            for item in children.prefix(48) {
                 try Task.checkCancellation()
-                if ContinuousClock.now > deadline { break }
+                if ContinuousClock.now > deadline { return items }
                 guard let name = item.read("AXTitle") as? String, !name.isEmpty, name.count < 70,
                       item.read("AXEnabled") as? Bool == true else { continue }
-                let path = menu + " > " + name
-                let score = tokens.intersection(path.lowercased().split { !$0.isLetter }).count
-                if score > 0 { candidates.append((path, score)) }
+                items.append(menu + " > " + name)
             }
-            if ContinuousClock.now > deadline { break }
         }
-        return candidates.sorted { $0.1 > $1.1 }.prefix(16).map(\.0)
+        return items
+    }
+
+    /// The ones that share a word with the request, best first.
+    static func menus(_ items: [String], for goal: String) -> [String] {
+        let words = { (text: String) in Set(text.lowercased().split { !$0.isLetter }.filter { $0.count > 2 }) }
+        let wanted = words(goal)
+        return items.map { ($0, wanted.intersection(words($0)).count) }.filter { $0.1 > 0 }
+            .sorted { $0.1 > $1.1 }.prefix(16).map(\.0)
     }
 }
 

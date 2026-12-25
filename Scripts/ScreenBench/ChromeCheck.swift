@@ -91,7 +91,7 @@ import Accelerate
             let prepared = phrase == "click Open dialog" && (count / tests.count).isMultiple(of: 2)
             if prepared {
                 let preparation = ContinuousClock.now
-                preview.prime(target)
+                preview.prime(target, revision: ScreenRevision(), model: session.model)
                 preview.update("click Preview", target: target, model: session.model)
                 try await Task.sleep(for: .milliseconds(100))
                 preview.update(phrase, target: target, model: session.model)

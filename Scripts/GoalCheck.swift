@@ -10,27 +10,32 @@ attrs[page]!["AXURL"] = URL(string: "https://example.invalid/practice")!
 attrs[window]!["AXTitle"] = "Practice"
 attrs[app]!["AXFocusedUIElement"] = note
 let request = "Put Perth as my city and show me the preview"
+let numbers = ControlNumbers()
 func readScene() throws -> ObservedWindow {
-    try ObservedWindow(controls: controller, app:"Google Chrome", goal:request)
+    try ObservedWindow(controls: controller, app: "Google Chrome", numbers: numbers)
 }
 var current = try readScene()
-assert(!current.scene.controls.contains(where: { $0.name == "PIN" }))
+assert(!current.scene().controls.contains(where: { $0.name == "PIN" }))
 let original = current
-let originalItem = original.scene.controls.first(where: { $0.name == "Preview" })!
+let originalItem = original.scene().controls.first(where: { $0.name == "Preview" })!
 attrs[page]!["AXChildren"] = [city, pageNode("AXButton",100,"Preview","https://example.invalid/")]
+// A rebuilt control keeps its number, so Muse isn't told about it again. Acting on the old one still fails.
+guard try readScene().scene().controls.first(where: { $0.name == "Preview" })?.id == originalItem.id else { throw SallyError("A rebuilt control changed its number.") }
 shouldFail { _ = try original.validate(originalItem, against: readScene()) }
 attrs[page]!["AXChildren"] = [city, password, preview]
 let previousPresses = pressed.count
-let summary = try await GoalLoop.run(goal: request, initial: current.scene,
-    refresh: { try readScene().scene },
-    decide: { input, visual in
-        guard !visual else { throw SallyError("Unexpected image request.") }
+var conversation = Conversation(screen: current.scene())
+try await planner.read(conversation)
+conversation.ask(request, screen: current.scene())
+let summary = try await GoalLoop.run(GoalRequest(goal: request, screen: current.scene()), conversation: conversation,
+    refresh: { try readScene().scene() },
+    decide: { input in
         let start = ContinuousClock.now
         let step = try await planner.next(input)
-        print("Goal", step, ContinuousClock.now - start)
+        print("Goal", step.line, ContinuousClock.now - start)
         return step
     },
-    perform: { move, step in
+    perform: { move, step, _ in
         guard let item = move.control else { throw SallyError("Expected a control.") }
         let live = try readScene()
         let index = try current.validate(item, against: live)
@@ -50,7 +55,7 @@ let summary = try await GoalLoop.run(goal: request, initial: current.scene,
         }
         current = try readScene()
         guard let verified = proof ?? current.evidence(after: move, from: live) else { throw SallyError("Unverified action") }
-        return .observed(current.scene, verified)
+        return .observed(current.scene(), verified)
     })
 func tryNoChange(_ move: GoalMove, _ live: ObservedWindow) -> Bool {
     guard let unchanged = try? readScene() else { return false }

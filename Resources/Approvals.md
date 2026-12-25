@@ -18,7 +18,7 @@ By default Sally asks for “confirm” or “cancel” before the actions below
 
 ## Immediate keyboard shortcuts
 
-“Press Enter on the input box” requires a focused editable field. A standalone “press Enter” also skips review there, except in terminal and automation apps. Return may send a message or submit a form. The Return rule still applies to plain Return in workflows, sequences and model plans.
+“Press Enter on the input box” requires a focused editable field. A standalone “press Enter” also skips review there, except in terminal and automation apps. Return may send a message or submit a form. The Return rule still applies to plain Return in workflows, sequences and planned tasks. A planned task may press Return without review in a search field, or in an app where it only finishes a line. On a web page, or if it might send something, Sally asks.
 
 Plain keys — Tab, Shift Tab, Escape, Space, arrows, Page Up, Page Down, Home, End and Delete.
 
@@ -34,15 +34,11 @@ The sequence shortcut list is narrower. Tab, Shift Tab, Command T, Command A, Co
 
 ## Goals handled by local Glimmer
 
-Named gestures require unique, visible controls. Hovering over a named control can run immediately. Double-clicks and right-clicks use the model review rule and matching sensitive labels. Dragging also uses the Grid drag rule. Discovered menu commands use App menus.
+Muse Glimmer chooses one step at a time. Ordinary steps such as opening an app, clicking, filling a field with your words, scrolling and searching run without asking. The rules above decide what needs review. They cover sending, deleting, buying, closing windows, file changes, app menus and terminal apps, and they apply to a planned step exactly as they do to a direct command.
 
-Sally checks each step against the active rules. Confirm approves only the displayed action. Sally checks the live target again after approval. Cancel ends the task and leaves previous changes in place.
+Confirm approves only the displayed step. Sally checks the live target again after approval. Cancel ends the task and leaves previous changes in place. She never repeats a step that may have sent, deleted or bought something.
 
-Opening an explicitly requested app or website, web searches for a requested topic, scrolling, opening settings and volume changes can run immediately. So can Command T, Command N, Command [, Command ], Command R, Control Tab and Control Shift Tab. A named click can run immediately if the label is in your request and no active click rule applies.
-
-A named standard folder, a request to show downloaded files, an explicit playback direction or a numbered main link can run immediately. A page lookup cannot write its search term into a website form.
-
-Model-generated actions covers window and tab switches, inferred text edits, selection and paragraph copying, overlay dismissal, page Find and other clicks, fills, focus changes, Bluetooth, Command F, Tab, Shift Tab, Escape and Return. Bluetooth and Return may also require their own rules. Disabling a group does not disable other matching rules. Some actions outside the original request are rejected even with review off.
+Model-generated actions covers details you did not say. Sally asks before she types, searches for or visits something that is not in your request, and before she pastes when you did not ask her to. Disabling a group does not disable other matching rules.
 
 The planner can use local Accessibility labels, visible text and optional active-window images. “Search for …” in a browser submits the query to its search provider. Address-like or numeric terms and planner searches use Google. A form can save entries before submission. Do not include secrets in profile notes.
 

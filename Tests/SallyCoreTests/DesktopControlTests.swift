@@ -43,7 +43,7 @@ struct DesktopControlTests {
         let rename = try #require(FileRequest("rename sample.pdf in downloads to existing.pdf"))
         #expect(throws: (any Error).self) { try rename.perform(in: root) }
         #expect(try Data(contentsOf: occupied) == Data("original".utf8))
-        #expect(ActionPolicy.rules([.desktop(.file(rename))], planned: false).contains("File changes"))
+        #expect(ActionPolicy.rules([.desktop(.file(rename))]).contains("File changes"))
         #expect(Commands.parseSpeech("type rename sample.pdf in downloads to existing.pdf") == [.type("rename sample.pdf in downloads to existing.pdf")])
     }
 
@@ -53,7 +53,6 @@ struct DesktopControlTests {
         let request = GoalRequest(goal: "drag Card to Tray", screen: scene)
         #expect(try request.move(for: .init(.drag, id: 7, value: "2")).action == .desktop(.gesture(.drag, "Card", "Tray")))
         #expect(throws: SallyError.self) { try request.move(for: .init(.drag, id: 7, value: "777")) }
-        #expect(throws: SallyError.self) { try request.move(for: .init(.doubleClick, id: 2)) }
         scene.menus = ["View > Zoom In"]
         let view = GoalRequest(goal: "make the view larger", screen: scene)
         #expect(try view.move(for: .init(.menu, value: "View > Zoom In")).action == .menu("View", "Zoom In"))

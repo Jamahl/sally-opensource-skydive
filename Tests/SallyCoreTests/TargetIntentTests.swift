@@ -45,7 +45,7 @@ struct TargetIntentTests {
     @Test func objectTypes() {
         #expect(Commands.parseSpeech("search this page for price") == [.findInPage("price")])
         #expect(Commands.parseSpeech("find Perth on this page") == [.findInPage("Perth")])
-        #expect(Commands.parseSpeech("search this site for price") == [.fill("Search","price")])
+        #expect(Commands.parseSpeech("search this site for price") == nil)
         #expect(Commands.parseSpeech("open my downloads folder") == [.folder(.downloads)])
         #expect(Commands.parseSpeech("open Music") == [.launch("Music")])
         #expect(Commands.parseSpeech("open my music folder") == [.folder(.music)])
@@ -53,9 +53,15 @@ struct TargetIntentTests {
                        "select rows two through five", "set the date to next Friday", "set the slider to 30 percent",
                        "set brightness to 50 percent", "set playback speed to 1.5", "switch to desktop two"] {
             #expect(Commands.parseSpeech(phrase) == nil)
-            let scene = GoalScene(app:"Browser", title:"Test", controls:[.init(id:1, role:"field", name:"brightness")])
-            let request = GoalRequest(goal:phrase, screen:scene)
-            #expect(throws:SallyError.self) { try request.move(for:.init(.fill,id:1,value:"50")) }
         }
+    }
+}
+
+struct SearchScopeTests {
+    @Test(arguments: [("search for coffee cups", true), ("search the web for coffee cups", false), ("search online for coffee cups", false),
+                      ("go to amazon.com and search for coffee cups", true), ("open a new tab and search for coffee cups", false),
+                      ("search for cups then click the first link", false), ("open Notes", false)])
+    func onlyAnUnclearSearchIsWeighed(phrase: String, unclear: Bool) throws {
+        #expect(Commands.mayMeanThisSite(try #require(Commands.parseSpeech(phrase)), said: phrase) == unclear)
     }
 }

@@ -54,3 +54,21 @@ await rejectedTask { try await controller.findClick("Tap this", validate: { _ in
 await rejectedTask { try await controller.findClick("Missing", validate: { _ in }) { _ in scrolls += 1 } }
 assert(scrolls == 2 && pressed.count == clicks + 2)
 print("Verified scroll progress, duplicate controls, exact single click and stalled page")
+
+// A popup that leaves the page usable must not hide it. One that covers the page must.
+do {
+    let search = pageNode("AXTextField", 60, "Search the shop", "https://example.invalid/")
+    let deals = pageNode("AXLink", 100, "Deals", "https://example.invalid/deals")
+    let notice = add(["AXRole":"AXGroup", "AXSubrole":"AXApplicationDialog"])
+    let dismiss = pageNode("AXButton", 200, "Dismiss", "https://example.invalid/")
+    attrs[page]!["AXChildren"] = [search, deals, notice]
+    attrs[notice]!["AXChildren"] = [dismiss]
+    defer { hitElement = nil }
+    hitElement = deals
+    let open = try controller.taskSnapshot(forPlanner: true).targets.map(\.label.name)
+    assert(open == ["Search the shop", "Deals", "Dismiss"])
+    hitElement = dismiss
+    let covered = try controller.taskSnapshot(forPlanner: true).targets.map(\.label.name)
+    assert(covered == ["Dismiss"])
+    print("Passed popup checks")
+}

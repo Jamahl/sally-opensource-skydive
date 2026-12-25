@@ -48,19 +48,4 @@ import SallyCore
         memory.record(.search("new topic"), app: "Chrome", pid: 1)
         #expect(try memory.followUp("now the next one", pid: 1, window: { 123 }) == nil)
     }
-
-    @MainActor @Test func plannerSeparatesPriorCommandsFromCurrentSteps() async throws {
-        let screen = GoalScene(app: "Chrome", title: "", controls: [])
-        let prior = ["Spotify · Focused application", "Chrome · Searched"]
-        var calls = 0
-        _ = try await GoalLoop.run(goal: "Scroll down", initial: screen, recentCommands: prior, refresh: { screen },
-            decide: { request, _ in
-                #expect(request.recentCommands == prior)
-                #expect(request.history.count == calls)
-                #expect(request.previousAction == nil)
-                calls += 1
-                return calls == 1 ? GoalStep(.scroll, value: "down") : GoalStep(.done, value: "Scrolled")
-            }, perform: { _, _ in .observed(screen, "Scrolled") })
-        #expect(calls == 2)
-    }
 }

@@ -217,7 +217,7 @@ struct SetupView: View {
                             .fontWeight(.semibold).foregroundStyle(violet)
                         Text("Sally remembers up to five commands for two minutes. Stopping listening clears them.")
                     } else if let actions = preview {
-                        Text(ActionPolicy.needsReview(actions, planned: false) ? "Review required" : "Direct command")
+                        Text(ActionPolicy.needsReview(actions) ? "Review required" : "Direct command")
                             .fontWeight(.semibold).foregroundStyle(violet)
                         ForEach(Array(actions.enumerated()), id: \.offset) { index, action in
                             Text("\(index + 1).  " + Commands.describe(action)).textSelection(.enabled)
@@ -501,7 +501,7 @@ private struct WorkflowEditor: View {
         guard !draft.steps.isEmpty else { return "Say the exact saved phrase while listening. Try the example to get started." }
         do {
             let actions = try draft.actions()
-            let rules = ActionPolicy.rules(actions, planned: false)
+            let rules = ActionPolicy.rules(actions)
                 .subtracting(UserDefaults.standard.stringArray(forKey: ActionPolicy.preference) ?? [])
             let mode = rules.isEmpty ? "Direct" : "Review · " + rules.sorted().joined(separator: ", ")
             return mode + " — " + actions.map(Commands.describe).joined(separator: " → ")

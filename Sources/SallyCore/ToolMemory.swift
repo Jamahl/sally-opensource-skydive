@@ -20,14 +20,14 @@ public enum ToolMemory {
         switch action {
         case .menu: "menu"
         case .click: "click"
-        case .shortcut: "shortcut"
+        case .shortcut: "key"
         case .folder: "folder"
         case .playback: "playback"
         case .history: "history"
-        case .chromeTab: "chromeTab"
-        case .findInPage: "findInPage"
+        case .chromeTab: "tab"
+        case .findInPage: "find"
         case .focusWindow: "window"
-        case .selectParagraph: "paragraph"
+        case .selectParagraph: "selectParagraph"
         case .selectText: "selectText"
         case .copyParagraph: "copyParagraph"
         case .desktop(.gesture(let gesture, _, _)): gesture.rawValue
@@ -52,7 +52,7 @@ public enum ToolMemory {
         guard defaults.object(forKey: enabledKey) as? Bool ?? true,
               let context = bucket(goal, app: app),
               let row = defaults.dictionary(forKey: key)?[context] as? [String: Int] else { return nil }
-        let names = row.filter { $0.value > 0 }.sorted { $0.value > $1.value }.prefix(2).map(\.key)
+        let names = row.filter { $0.value > 0 && GoalStep.Tool(rawValue: $0.key) != nil }.sorted { $0.value > $1.value }.prefix(2).map(\.key)
         return names.isEmpty ? nil : names
     }
 

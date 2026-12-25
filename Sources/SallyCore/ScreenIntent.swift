@@ -48,7 +48,7 @@ public struct ScreenIntent: Sendable {
 
     private static func protected(_ name: String) -> Bool {
         name.contains(#/(?i)\b(?:allow|approve|confirm|accept|continue|install|run|remove|save|ok|cancel|grant|enable|disable|update|subscribe|join|share|connect|authorize|start|apply|add|block|close|reset)\b/#)
-            || !ActionPolicy.rules([.click(name)], planned: false).isEmpty
+            || !ActionPolicy.rules([.click(name)]).isEmpty
     }
 
     /// Exact labels win. A single internal speech edit is only evidence for navigation.

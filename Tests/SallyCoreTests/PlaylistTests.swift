@@ -7,7 +7,7 @@ struct PlaylistTests {
         for phrase in ["play the first song in this playlist", "play the first track", "play song number one"] {
             let actions = Commands.parseSpeech(phrase)
             #expect(actions == [.desktop(.track(1))])
-            #expect(!ActionPolicy.needsReview(actions ?? [], planned: false))
+            #expect(!ActionPolicy.needsReview(actions ?? []))
         }
         #expect(Commands.parseSpeech("play the third song from the playlist") == [.desktop(.track(3))])
         #expect(Commands.parseSpeech("type play the first song in this playlist") == [.type("play the first song in this playlist")])
@@ -50,7 +50,7 @@ struct PlaylistTests {
             #expect(Commands.parseSpeech(phrase) == [action])
             #expect(Commands.parse(phrase) == [action])
         }
-        #expect(!ActionPolicy.needsReview([action], planned: false))
+        #expect(!ActionPolicy.needsReview([action]))
         #expect(Commands.parseSpeech("type open podcast playlist on spotify") == [.type("open podcast playlist on spotify")])
         func line(_ title: String, _ x: Int, _ y: Int) -> PlaylistRow.Line {
             (title, CGRect(x: x, y: y, width: 70, height: 16))

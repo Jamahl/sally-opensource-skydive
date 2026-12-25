@@ -41,6 +41,6 @@ struct PointingTests {
 
     @Test func modelsCannotPoint() {
         #expect(throws: SallyError.self) { try Plan(modelJSON: #"{"actions":["click this"]}"#) }
-        #expect(ActionPolicy.rules([.point(.drag, at: [a, b])], planned: false) == ["Grid drag"])
+        #expect(ActionPolicy.rules([.point(.drag, at: [a, b])]) == ["Grid drag"])
     }
 }

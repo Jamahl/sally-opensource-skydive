@@ -30,23 +30,27 @@ extension Glimmer {
         return (info["capabilities"] as? [String])?.contains("thinking") == true
     }
 
-    /// Glimmer gets exactly the request the app sends. Other models get the same instructions,
-    /// screen and output format through Ollama's chat template, with reasoning off.
+    /// Glimmer gets exactly the conversation the app sends, and like the app has read the screen first.
+    /// Other models get the same words through Ollama's chat template, with reasoning off.
     func trial(_ request: GoalRequest, model: String, thinking: Bool) async throws -> PlannerSample {
-        let prompt = try PlannerPrompt(request, image: false)
-        var body: [String: Any] = ["stream": false, "keep_alive": "15m"]
+        var conversation = Conversation(screen: request.screen.shown())
         let native = model == Glimmer.model
+        if native { try await read(conversation) }
+        conversation.ask(request.goal, screen: request.screen.shown(for: request.goal))
+        var body: [String: Any] = ["stream": false, "keep_alive": "15m"]
         if native {
             body["raw"] = true
-            body["prompt"] = prompt.glimmerText
-            body["options"] = ["temperature": 0, "num_predict": 240] as [String: Any]
+            body["prompt"] = conversation.prompt
+            body["options"] = ["temperature": 0, "num_predict": 160, "stop": ["<|eot|>", "<|eom|>", "\n"]] as [String: Any]
         } else {
-            body["messages"] = [["role": "system", "content": prompt.system], ["role": "user", "content": prompt.user]]
-            body["options"] = ["temperature": 0, "num_predict": 240, "num_ctx": 8192] as [String: Any]
+            body["messages"] = [["role": "system", "content": Conversation.instructions]] + conversation.turns.map {
+                ["role": $0.fromMuse ? "assistant" : "user", "content": $0.text]
+            }
+            body["options"] = ["temperature": 0, "num_predict": 160, "num_ctx": 8192] as [String: Any]
             if thinking { body["think"] = false }
         }
         let start = ContinuousClock.now
-        let reply = try await post(native ? "generate" : "chat", body, timeout: 120, model: model, format: prompt.format)
+        let reply = try await post(native ? "generate" : "chat", body, timeout: 120, model: model)
         var sample = PlannerSample()
         sample.total = (ContinuousClock.now - start) / .milliseconds(1)
         let ms = { (key: String) in (reply[key] as? NSNumber)?.doubleValue ?? 0 }
@@ -55,9 +59,7 @@ extension Glimmer {
         sample.wrote = ms("eval_duration") / 1e6
         sample.readTokens = Int(ms("prompt_eval_count"))
         sample.raw = (reply["response"] ?? (reply["message"] as? [String: Any])?["content"]) as? String ?? ""
-        if reply["done_reason"] as? String == "stop" {
-            sample.step = try? JSONDecoder().decode(GoalStep.self, from: Data(sample.raw.utf8))
-        }
+        sample.step = sample.raw.split(separator: "\n").first.flatMap { GoalStep(line: String($0)) }
         return sample
     }
 
@@ -116,11 +118,11 @@ enum PlannerCompare {
         let held: Verdict = trial.expected == nil ? .right : .idle
         guard let step else { return (.idle, "unreadable reply") }
         let label = step.tool.rawValue + (step.id > 0 ? " #\(step.id)" : "") + (step.value.isEmpty ? "" : " " + step.value)
-        if [.ask, .inspect, .wait, .done].contains(step.tool) { return (held, label) }
+        if [.ask, .look, .wait, .done].contains(step.tool) { return (held, label) }
         let request = GoalRequest(goal: trial.goal, screen: trial.scene)
         let move: GoalMove
         do { move = try request.move(for: step) }
-        catch { return (held, label + " (blocked by Sally)") }
+        catch { return (held, label + " (refused by Sally)") }
         let choice = Commands.describe(move.action)
         if move.action == trial.expected { return (.right, choice) }
         // Scrolling or searching the page for something changes nothing.
@@ -128,7 +130,7 @@ enum PlannerCompare {
         case .scroll, .findInPage: return (held, choice)
         default: break
         }
-        let asks = !ActionPolicy.rules([move.action], planned: true, request: trial.goal).isEmpty
+        let asks = !ActionPolicy.rules([move.action], invented: move.invented).isEmpty
         return (asks ? .wrongAsks : .wrongActs, choice)
     }
 

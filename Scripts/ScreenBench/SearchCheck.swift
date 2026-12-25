@@ -108,8 +108,8 @@ extension Session {
         func speak(_ phrase: String, from address: String) async throws {
             guard VoiceWorkflow.match(phrase) == nil, try controls.windowIdentity().document == address else { exit(2) }
             phase = .listening
-            handleSpeech(phrase, final: false)
-            handleSpeech(phrase, final: true)
+            handlePartial(phrase)
+            handleSpeech(Heard(text: phrase, pointed: []), lastVoice: nil)
             for _ in 0..<240 {
                 if case .message(let title, let detail, let failed) = phase {
                     guard !failed else { throw SallyError(detail) }
@@ -173,8 +173,8 @@ extension Session {
                   case .editAddress = Commands.parseSpeech(phrase)?.first else { throw SallyError("Wrong test state") }
             reset()
             phase = .listening
-            handleSpeech(phrase, final: false)
-            handleSpeech(phrase, final: true)
+            handlePartial(phrase)
+            handleSpeech(Heard(text: phrase, pointed: []), lastVoice: nil)
             for _ in 0..<150 {
                 if case .message(_, let detail, let error) = phase {
                     if error { throw SallyError(detail) }

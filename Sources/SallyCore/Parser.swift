@@ -20,7 +20,6 @@ extension Commands {
         static let destination = #/(?i)(?:type|put|enter|write) (.+?) (?:in|into) (?:the |my )?(search|user ?name|e-?mail|first name|last name|city|notes|phone)(?: (?:box|bar|field|input))?[.!?]?/#
         static let inputFocus = #/(?i)(?:click(?: on| in)?|focus(?: on)?|go to) (?:the |my )?(search|user ?name|e-?mail) (?:box|bar|field|input)[.!?]?/#
         static let search = #/(?i)search(?: the web| online)? for +(.+)/#
-        static let siteSearch = #/(?i)search this (?:site|website) for +(.+)/#
         // Keep terms like “copy and paste” and “if then else” together.
         static let searchChain = #/(?i)[,.]? +(?:(?:and +)?then,? +(?=(?:please +)?(?:click|tap|open|launch|visit|go|scroll|search|switch|close|select|copy|highlight|play|pause)\b)|and +(?=(?:click|tap) (?:on )?(?:the )?(?:first|second|third|last|\d+)\b))/#
         static let searchReturn = #/(?i)[,.]? +(?:and (?:then )?|then )(?:press|hit) (?:enter|return)[.!?]?$/#
@@ -239,8 +238,6 @@ extension Commands {
                 return actions + [.input(field: nil, value: String(match.1))]
             } else if let match = line.wholeMatch(of: Phrase.destination) {
                 return actions + [fill(match.2, match.1)]
-            } else if let match = head.wholeMatch(of: Phrase.siteSearch) {
-                action = .fill("Search", String(match.1))
             } else if let literal = line.wholeMatch(of: Phrase.dictation) {
                 // Free dictation owns the rest, even if it contains command words.
                 return actions + [.type(String(literal.1))]
@@ -309,6 +306,19 @@ extension Commands {
         "take a screen shot": .shortcut("command shift 3"),
         "tab": .shortcut("tab"), "enter": .shortcut("return"), "escape": .shortcut("escape")
     ]
+
+    /// A search that could belong to the site in front, or to one opened just before it.
+    public static func mayMeanThisSite(_ actions: [Action], said text: String) -> Bool {
+        guard !text.contains(#/(?i)\bsearch (?:the web|online) for\b/#),
+              let index = actions.firstIndex(where: { if case .search = $0 { true } else { false } }) else { return false }
+        guard index > 0 else { return actions.count == 1 }
+        return actions[..<index].contains {
+            switch $0 {
+            case .visit, .newTabVisit, .browserVisit, .chromeTab: true
+            default: false
+            }
+        }
+    }
 
     public static func requiresFillOnly(_ text: String) -> Bool {
         text.contains(#/(?i)\b(?:stop before (?:submi|send)|without (?:submi|send)|do(?:n't|n’t| not) (?:submi|send))/#) &&

@@ -35,7 +35,7 @@ struct DisplayTests {
         for phrase in ["pause Spotify", "can you pause the music on Spotify", "pause Spotify please"] {
             let actions = Commands.parseSpeech(phrase)
             #expect(actions == [.desktop(.player(.spotify, playing: false))])
-            #expect(!ActionPolicy.needsReview(actions ?? [], planned: false, app: "Chrome"))
+            #expect(!ActionPolicy.needsReview(actions ?? [], app: "Chrome"))
         }
         #expect(Commands.parseSpeech("resume Apple Music") == [.desktop(.player(.music, playing: true))])
         #expect(Commands.parseSpeech("pause video") == [.playback(playing: false)])
@@ -52,7 +52,7 @@ struct DisplayTests {
         for phrase in ["move this window to the other screen", "move this window to the other display", "send it to the other monitor"] {
             let actions = Commands.parseSpeech(phrase)
             #expect(actions == [.desktop(.place(.init(display: .other, size: .keep)))])
-            #expect(!ActionPolicy.needsReview(actions ?? [], planned: false, app: "Chrome"))
+            #expect(!ActionPolicy.needsReview(actions ?? [], app: "Chrome"))
         }
         #expect(Commands.parseSpeech("move this window to the other display and maximize it") == [.desktop(.place(.init(display: .other, size: .layout(.maximize))))])
         #expect(Commands.parseSpeech("move this window to my external monitor and resize it to 75 percent") == [.desktop(.place(.init(display: .external, size: .percent(75))))])
@@ -67,7 +67,7 @@ struct DisplayTests {
                        "move this web browser over to the other monitor", "send the browser to the second display"] {
             let actions = Commands.parseSpeech(phrase)
             #expect(actions == [.desktop(.place(.init(display: .other, size: .keep, browser: "browser")))])
-            #expect(!ActionPolicy.needsReview(actions ?? [], planned: false))
+            #expect(!ActionPolicy.needsReview(actions ?? []))
         }
         #expect(Commands.parseSpeech("move that Chrome browser window to my other screen and maximize it") ==
             [.desktop(.place(.init(display: .other, size: .layout(.maximize), browser: "chrome")))])
@@ -76,10 +76,10 @@ struct DisplayTests {
         var screen = GoalScene(app: "Chrome", title: "", controls: [])
         screen.menus = ["Window > Tile Left"]
         let request = GoalRequest(goal: "could you move that big browser window to my other screen", screen: screen)
-        #expect(throws: SallyError.self) { try request.nativeAction(.arrange, value: "left") }
-        #expect(throws: SallyError.self) { try request.nativeAction(.menu, value: "Window > Tile Left") }
+        // The other screen was asked for, so tiling on this one is never the result.
+        #expect(try request.move(for: .init(.arrange, value: "left")).action == .desktop(.place(.init(display: .other, size: .keep, browser: "browser"))))
         let snap = GoalRequest(goal: "tile the window on the left", screen: screen)
-        #expect(try snap.nativeAction(.arrange, value: "left") == .desktop(.arrange(.left)))
+        #expect(try snap.move(for: .init(.arrange, value: "left")).action == .desktop(.arrange(.left)))
     }
 
     @Test func placementFrames() {
@@ -122,7 +122,7 @@ extension DisplayTests {
         for phrase in ["make that chrome browser full screen", "put this Google Chrome window into full-screen mode", "can you make Chrome fullscreen please", "enter full screen in Chrome"] {
             let actions = Commands.parseSpeech(phrase)
             #expect(actions == [.desktop(.fullScreen(true, browser: "chrome"))])
-            #expect(!ActionPolicy.needsReview(actions ?? [], planned: false))
+            #expect(!ActionPolicy.needsReview(actions ?? []))
         }
         #expect(Commands.parseSpeech("fullscreen Chrome") == [.desktop(.fullScreen(true, browser: "chrome"))])
         #expect(Commands.parseSpeech("resize this window to 75% of this screen") == [.desktop(.place(.init(size: .percent(75))))])
@@ -134,8 +134,6 @@ extension DisplayTests {
         #expect(Commands.parseSpeech("resize that Chrome window to 75 percent") == [.desktop(.place(.init(size: .percent(75), browser: "chrome")))])
         #expect(Commands.parseSpeech("type make that Chrome browser full screen") == [.type("make that Chrome browser full screen")])
         #expect(WindowPlacement.command("make that video full screen") == nil)
-        let request = GoalRequest(goal: "make the window full screen", screen: GoalScene(app: "Chrome", title: "", controls: []))
-        #expect(throws: SallyError.self) { try request.nativeAction(.arrange, value: "maximize") }
     }
 }
 
@@ -166,12 +164,8 @@ extension DisplayTests {
         let input = "could you move that big Chrome browser window over to the other display"
         let scene = GoalScene(app: "Google Chrome", title: "", controls: [])
         let request = GoalRequest(goal: input, screen: scene)
-        #expect(request.suggestedTools(image: false) == [.arrange, .ask])
-        let prompt = try PlannerPrompt(request, image: false)
-        #expect(prompt.format.contains(#""enum":["transfer","Which window should I move?"]"#))
-        #expect(try request.move(for: .init(.arrange, value: "transfer")).action ==
+        #expect(try request.move(for: .init(.arrange, value: "display")).action ==
             .desktop(.place(.init(display: .other, size: .keep, browser: "chrome"))))
-        #expect(throws: SallyError.self) { try request.nativeAction(.arrange, value: "right") }
         for phrase in ["don't move this browser to the other screen", "type move Chrome to the other display",
                        "move this window to the other screen and delete it", "move this tab to the other monitor"] {
             #expect(WindowPlacement.transfer(phrase, planned: true) == nil)

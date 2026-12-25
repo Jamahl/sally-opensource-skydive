@@ -34,8 +34,13 @@ struct Target {
         return app
     }
 
+    static var screenLocked: Bool {
+        (CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] as? Bool == true
+    }
+
+    /// Nothing is in front of a locked screen, so a running task stops there.
     static var foreground: NSRunningApplication? {
-        spotlight ?? NSWorkspace.shared.frontmostApplication
+        screenLocked ? nil : spotlight ?? NSWorkspace.shared.frontmostApplication
     }
 
     private func searchText(_ text: String) -> String {
@@ -141,8 +146,8 @@ struct Target {
     func frame() async throws -> CGRect { try controls.windowFrame() }
 
     static func validateClick(_ control: ControlLabel, requested name: String) throws {
-        if SpatialClick(name) == nil, ActionPolicy.needsReview([.click(name)], planned: false) { return }
-        for label in [control.name] + control.aliases where ActionPolicy.needsReview([.click(label)], planned: false) {
+        if SpatialClick(name) == nil, ActionPolicy.needsReview([.click(name)]) { return }
+        for label in [control.name] + control.aliases where ActionPolicy.needsReview([.click(label)]) {
             throw SallyError("Say “click " + label + "” to review this action.")
         }
     }

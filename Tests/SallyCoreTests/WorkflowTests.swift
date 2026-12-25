@@ -37,8 +37,8 @@ import Testing
         let id = UUID().uuidString
         let prefs = try #require(UserDefaults(suiteName: id))
         defer { prefs.removePersistentDomain(forName: id) }
-        func review(_ action: Action, planned: Bool = false) -> Bool {
-            ActionPolicy.needsReview([action], planned: planned, defaults: prefs)
+        func review(_ action: Action, invented: Bool = false) -> Bool {
+            ActionPolicy.needsReview([action], invented: invented, defaults: prefs)
         }
         #expect(review(.bluetooth(false)))
         #expect(review(.click("Send")))
@@ -46,13 +46,13 @@ import Testing
         #expect(!review(.bluetooth(true)))
         #expect(!review(.click("Send")))
         #expect(review(.click("Send and publish")))
-        #expect(review(.click("Send"), planned: true))
+        #expect(review(.fill("city","Perth"), invented: true))
         #expect(!review(.shortcut("command w")))
         #expect(review(.shortcut("command q")))
         #expect(review(.closeWindow))
         prefs.set(["Model-generated actions"], forKey: ActionPolicy.preference)
-        #expect(!review(.fill("city","Perth"), planned: true))
-        #expect(review(.click("Send"), planned: true))
+        #expect(!review(.fill("city","Perth"), invented: true))
+        #expect(review(.click("Send"), invented: true))
         prefs.removeObject(forKey: ActionPolicy.preference)
         #expect(review(.bluetooth(true)))
         #expect(review(.click("Send")))
@@ -99,6 +99,6 @@ import Testing
         #expect(throws: SallyError.self) { try VoiceWorkflow.recording([]).actions() }
         let send = Lesson.Step(seconds: 1, app: "Mail", kind: "Click", label: "Send", command: "Click Send")
         let actions = try VoiceWorkflow.recording(Lesson.assemble([], events: [send])).actions()
-        #expect(ActionPolicy.rules(actions, planned: false).contains("send"))
+        #expect(ActionPolicy.rules(actions).contains("send"))
     }
 }

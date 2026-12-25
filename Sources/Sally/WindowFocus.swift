@@ -140,8 +140,8 @@ struct WindowFocus {
             guard AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(cursor.x), Float(cursor.y), &hit) == .success,
                   let hit, hit == element || asElement(hit.read("AXWindow")) == element else { throw changed }
         }
-        if ActionPolicy.needsReview([.launch(item.app)], planned: false),
-           !ActionPolicy.needsReview([.focusWindow(phrase)], planned: false) {
+        if ActionPolicy.needsReview([.launch(item.app)]),
+           !ActionPolicy.needsReview([.focusWindow(phrase)]) {
             throw SallyError("Name the app directly to switch to this window.")
         }
         try Task.checkCancellation()

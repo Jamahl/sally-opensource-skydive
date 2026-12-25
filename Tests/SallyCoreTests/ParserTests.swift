@@ -42,8 +42,7 @@ import Testing
             [.telegramDraft("Hello, then press enter and open Spotify")])
         #expect(Commands.parseSpeech("dictate write in telegram hello") == [.type("write in telegram hello")])
         #expect(Commands.parseSpeech("don't write in Telegram hello") != [.telegramDraft("hello")])
-        #expect(!ActionPolicy.needsReview(expected, planned: false))
-        #expect(ActionPolicy.needsReview(expected, planned: true))
+        #expect(!ActionPolicy.needsReview(expected))
     }
 
     @Test func personalEdition() throws {
@@ -68,7 +67,7 @@ import Testing
             #expect(Commands.parseSpeech(phrase) == [guardian], Comment(rawValue: phrase))
             #expect(Commands.parse(phrase) == [guardian])
         }
-        #expect(!ActionPolicy.needsReview([guardian], planned: false))
+        #expect(!ActionPolicy.needsReview([guardian]))
         let uk = try #require(Commands.webURL("theguardian.com/uk"))
         #expect(Commands.addressMatches("https://www.theguardian.com/uk", requested: uk))
         #expect(!Commands.addressMatches("https://www.theguardian.com/au", requested: uk))
@@ -96,10 +95,9 @@ import Testing
         #expect(Commands.parseSpeech("enter blue shoes then click Send") == [.type("blue shoes then click Send")])
         #expect(Commands.parseSpeech("dictate in the morning") == [.type("in the morning")])
         #expect(Commands.parseSpeech("enter") == [.shortcut("return")])
-        #expect(ActionPolicy.rules(pair, planned: false).isEmpty)
-        #expect(!ActionPolicy.rules(pair, planned: true).isEmpty)
-        #expect(!ActionPolicy.rules([.launch("Terminal"), .type("text")], planned: false).isEmpty)
-        #expect(!ActionPolicy.rules(pair + [.shortcut("return")], planned: false).isEmpty)
+        #expect(ActionPolicy.rules(pair).isEmpty)
+        #expect(!ActionPolicy.rules([.launch("Terminal"), .type("text")]).isEmpty)
+        #expect(!ActionPolicy.rules(pair + [.shortcut("return")]).isEmpty)
     }
 
     @Test func visibleReferences() {
@@ -226,13 +224,12 @@ import Testing
     func browserSequence(_ text: String) throws {
         let actions = try #require(Commands.parse(text))
         #expect(actions == [.launch("Chrome"), .shortcut("command t")])
-        #expect(!ActionPolicy.needsReview(actions, planned: false))
-        #expect(!ActionPolicy.needsReview(actions, planned: true))
+        #expect(!ActionPolicy.needsReview(actions))
     }
     @Test func preserveIntent() {
         #expect(Commands.parse("tab") == [.shortcut("tab")])
         #expect(Commands.parse("type open a new tab") == [.type("open a new tab")])
-        #expect(ActionPolicy.needsReview([.launch("Chrome"), .shortcut("return")], planned: false))
+        #expect(ActionPolicy.needsReview([.launch("Chrome"), .shortcut("return")]))
     }
 }
 
@@ -276,13 +273,13 @@ import Testing
         #expect(Commands.parseSpeech("don't search for cats") == [.cancel])
         #expect(Commands.parseSpeech("dictate search for cats") == [.type("search for cats")])
         #expect(Commands.parseSpeech("type search for cats") == [.type("search for cats")])
-        #expect(ActionPolicy.rules([.shortcut("command t"), search], planned: false).isEmpty)
+        #expect(ActionPolicy.rules([.shortcut("command t"), search]).isEmpty)
         #expect(throws: SallyError.self) { try Plan(modelJSON: #"{"actions":["search for something else"]}"#) }
     }
 
     @Test func namedInputs() {
         #expect(Commands.parse("Type local AI into the search box") == [.fill("search", "local AI")])
-        #expect(Commands.parse("search this site for Local AI") == [.fill("Search", "Local AI")])
+        #expect(Commands.parse("search this site for Local AI") == nil)
         #expect(Commands.parse("Fill username with sam underscore lee") == [.fill("username", "sam_lee")])
         #expect(Commands.parse("Enter Jam dot H into the user name field") == [.fill("user name", "Jam.H")])
         #expect(Commands.parse("Type into the search bar Perth cafés") == [.fill("search", "Perth cafés")])
@@ -299,7 +296,7 @@ import Testing
     func navigate(_ phrase: String) throws {
         let actions = try #require(Commands.parse(phrase))
         #expect(actions == [.visit("https://techmeme.com")])
-        #expect(!ActionPolicy.needsReview(actions, planned: true))
+        #expect(!ActionPolicy.needsReview(actions))
     }
     @Test func browser() throws {
         #expect(Commands.parse("open example dot com/News in Chrome") == [.browserVisit("https://example.com/News","chrome")])
@@ -307,18 +304,15 @@ import Testing
         #expect(Commands.parse("type example.com") == [.type("example.com")])
         #expect(Commands.parse("go to https://good.com@bad.com") == nil)
         let plan = try Plan(modelJSON: #"{"actions":["navigate to tech meme.com"]}"#)
-        #expect(!ActionPolicy.needsReview(plan.actions, planned: true))
+        #expect(!ActionPolicy.needsReview(plan.actions))
     }
     @Test func namedNavigation() {
         #expect(Commands.parse("click on Leaderboards") == [.click("Leaderboards")])
-        #expect(!ActionPolicy.needsReview([.click("Leaderboards")], planned: true, request: "go to the menu and click on leaderboards"))
-        #expect(ActionPolicy.needsReview([.click("Delete")], planned: true, request: "click Delete"))
-        #expect(ActionPolicy.needsReview([.click("Other")], planned: true, request: "click Leaderboards"))
     }
     @Test func settings() {
         #expect(Commands.parse("Open Wi-Fi settings") == [.settings(.wifi)])
         #expect(Commands.parse("turn off Bluetooth") == [.bluetooth(false)])
-        #expect(ActionPolicy.needsReview([.bluetooth(false)], planned: false))
+        #expect(ActionPolicy.needsReview([.bluetooth(false)]))
         #expect(Commands.parse("turn the volume down by 10 percent") == [.volume(.adjust(-10))])
         #expect(Commands.parse("set volume to 40%") == [.volume(.level(40))])
         #expect(Commands.parse("set volume to 180%") == nil)
@@ -338,11 +332,11 @@ import Testing
     @Test func browserAndForms() throws {
         let browser = try #require(Commands.parse("Open Chrome, go to Techmeme, then click the first main link"))
         #expect(browser == [.launch("Chrome"), .visit("https://techmeme.com"), .webLink(1)])
-        #expect(!ActionPolicy.needsReview(browser, planned: false))
+        #expect(!ActionPolicy.needsReview(browser))
         let form = try #require(Commands.parse("Type blue shoes into the search box and fill city with Perth then click Preview"))
         #expect(form == [.fill("search", "blue shoes"), .fill("city", "Perth"), .click("Preview")])
-        #expect(!ActionPolicy.needsReview(form, planned: false))
-        #expect(ActionPolicy.needsReview(form + [.click("Submit")], planned: false))
+        #expect(!ActionPolicy.needsReview(form))
+        #expect(ActionPolicy.needsReview(form + [.click("Submit")]))
         #expect(Commands.parse("open Safari and open a new tab then scroll down") == [.launch("Safari"), .shortcut("command t"), .scroll("down")])
         #expect(Commands.parse("go to Techmeme and click on Leaderboards") == [.visit("https://techmeme.com"), .click("Leaderboards")])
         #expect(Commands.parse("dictate click here and open Chrome") == [.type("click here and open Chrome")])
@@ -357,7 +351,7 @@ import Testing
                       "click the link where my mouse is", "click the link under the mouse pointer"])
     func link(_ phrase: String) {
         #expect(Commands.parseSpeech(phrase) == [.cursorLink])
-        #expect(!ActionPolicy.needsReview([.cursorLink], planned: false))
+        #expect(!ActionPolicy.needsReview([.cursorLink]))
     }
 
     @Test func intent() {
@@ -411,8 +405,7 @@ import Testing
         #expect(Commands.parse("paste here") == [.shortcut("command v")])
         #expect(Commands.parse("choose Export from the File menu") == [.menu("File", "Export")])
         #expect(Commands.parse("type select everything and copy it") == [.type("select everything and copy it")])
-        #expect(!ActionPolicy.needsReview([.selectText("blue shoes"), .shortcut("command x")], planned: false))
-        #expect(ActionPolicy.needsReview([.shortcut("command v")], planned: true))
+        #expect(!ActionPolicy.needsReview([.selectText("blue shoes"), .shortcut("command x")]))
     }
 }
 
@@ -427,7 +420,7 @@ import Testing
         }
         #expect(Commands.parse("select the last visible paragraph") == [.selectParagraph(-1, page: true)])
         #expect(Commands.parse("highlight the first paragraph and copy it") == [.selectParagraph(1, page: false), .shortcut("command c")])
-        #expect(!ActionPolicy.needsReview([.selectParagraph(1, page: false), .shortcut("command c")], planned: false))
+        #expect(!ActionPolicy.needsReview([.selectParagraph(1, page: false), .shortcut("command c")]))
         #expect(Commands.parse("type highlight the first paragraph") == [.type("highlight the first paragraph")])
         #expect(Commands.parse("highlight this paragraph") == [.selectText("this paragraph")])
     }
@@ -465,7 +458,7 @@ import Testing
 @Suite struct WindowRequests {
     @Test func close() {
         #expect(Commands.parseSpeech("close this window") == [.closeWindow])
-        #expect(ActionPolicy.needsReview([.closeWindow], planned: false))
+        #expect(ActionPolicy.needsReview([.closeWindow]))
         #expect(Commands.parseSpeech("close the current tab") == [.closeTab])
         #expect(Commands.parseSpeech("type close this window") == [.type("close this window")])
     }

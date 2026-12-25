@@ -34,8 +34,8 @@ import SallyCore
     }
 
     @Test func promptButtonSafety() {
-        #expect(ActionPolicy.needsReview([.pressPrompt("install", in: "docker")], planned: false))
-        #expect(!ActionPolicy.needsReview([.pressPrompt("later", in: "")], planned: false))
+        #expect(ActionPolicy.needsReview([.pressPrompt("install", in: "docker")]))
+        #expect(!ActionPolicy.needsReview([.pressPrompt("later", in: "")]))
         // Controls inside a page's own dialog stay ordinary clicks.
         #expect(Commands.parseSpeech("click save in the dialog") == [.click("save in the dialog")])
         #expect(Commands.parseSpeech("don't press later on the notification") != [.pressPrompt("later", in: "")])
@@ -62,8 +62,8 @@ import SallyCore
         #expect(Commands.parseSpeech("click the gear icon") == [.click("gear")])
         #expect(Commands.parseSpeech("type the one underneath that") == [.type("the one underneath that")])
         #expect(Commands.parseSpeech("dictate click Preview in the Notes window") == [.type("click Preview in the Notes window")])
-        #expect(ActionPolicy.rules([.focusWindow("Notes"), .click("Delete")], planned: false).contains("delete"))
-        #expect(ActionPolicy.rules([.focusWindow("Notes"), .click("Preview")], planned: false).isEmpty)
+        #expect(ActionPolicy.rules([.focusWindow("Notes"), .click("Delete")]).contains("delete"))
+        #expect(ActionPolicy.rules([.focusWindow("Notes"), .click("Preview")]).isEmpty)
         #expect(throws: SallyError.self) { try Plan(modelJSON: #"{"actions":["focus the Finder window"]}"#) }
     }
 
@@ -102,8 +102,7 @@ import SallyCore
         for name in ["AXPress", "AXShowMenu", "Name:Clear All", "Name:Close All", "Name:Close Apps Before Scheduled Update", "Name:Install", "Name:Reply", "AXCancel"] {
             #expect(!VisibleBanner.isDismissal(name, stacked: false))
         }
-        #expect(!ActionPolicy.needsReview([.dismissNotification("settings")], planned: false))
-        #expect(ActionPolicy.needsReview([.dismissNotification("")], planned: true))
+        #expect(!ActionPolicy.needsReview([.dismissNotification("settings")]))
         #expect(throws: SallyError.self) { try Plan(modelJSON: #"{"actions":["close the Settings notification"]}"#) }
     }
 
@@ -172,7 +171,7 @@ import SallyCore
         #expect(Commands.parseSpeech("close the Settings banner") == [.dismissNotification("settings", bannerOnly: true)])
         #expect(Commands.parse("type get rid of that banner") == [.type("get rid of that banner")])
         #expect(Commands.parse("get rid of that banner then scroll down") == [.dismissOverlay("banner"), .scroll("down")])
-        #expect(!ActionPolicy.needsReview([.dismissOverlay("banner")], planned: false))
+        #expect(!ActionPolicy.needsReview([.dismissOverlay("banner")]))
         #expect(throws: SallyError.self) { try Plan(modelJSON: #"{"actions":["dismiss the banner"]}"#) }
     }
 }

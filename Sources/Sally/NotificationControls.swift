@@ -209,7 +209,7 @@ enum PromptPress {
         guard let current = candidate(match.button, in: match.dialog, named: button), current == match,
               isVisible(current) else { throw protected }
         let label = current.name
-        guard ActionPolicy.needsReview([.click(button)], planned: false) || !ActionPolicy.needsReview([.click(label)], planned: false) else {
+        guard ActionPolicy.needsReview([.click(button)]) || !ActionPolicy.needsReview([.click(label)]) else {
             throw SallyError("Say “press \(label) on that prompt” to review this action.")
         }
         try Task.checkCancellation()

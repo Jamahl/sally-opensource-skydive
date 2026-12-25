@@ -6,6 +6,7 @@ struct NSRunningApplication {
     static var testBundle: String?
     var bundleIdentifier: String? { Self.testBundle }
     var localizedName: String? { nil }
+    var bundleURL: URL? { nil }
     init?(processIdentifier: pid_t) { guard processIdentifier == 99999999 else { return nil } }
 }
 var attrs = [AXUIElement:[String:Any]]()

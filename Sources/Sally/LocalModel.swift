@@ -9,6 +9,8 @@ import SallyCore
     private let client = Glimmer()
     private var loading: Task<Void, Never>?
     private var routerLoading: Task<Void, Never>?
+    private var keeping: Task<Void, Never>?
+    private var reading: Task<Void, Never>?
     private var visionReady = false
     private var visionLoading: Task<Void, Never>?
     @Published private(set) var routerReady = false
@@ -33,6 +35,20 @@ import SallyCore
             warmVision()
         }
     }
+
+    /// Ollama drops an idle model after 15 minutes, and reading it back from disk takes several seconds.
+    func keepLoaded() {
+        warmRouter()
+        keeping?.cancel()
+        keeping = Task {
+            while !Task.isCancelled {
+                if ready { try? await client.warm() }
+                do { try await Task.sleep(for: .seconds(600)) } catch { return }
+            }
+        }
+    }
+
+    func rest() { keeping?.cancel() }
 
     private func warmVision() {
         guard visionLoading == nil else { return }
@@ -118,12 +134,15 @@ import SallyCore
         }
     }
 
-    func predict(_ request: GoalRequest) async -> Action? {
-        guard ready, !Task.isCancelled, let step = try? await client.next(request), !Task.isCancelled else { return nil }
-        return request.quickAction(step)
+    /// Have Muse read the screen before there is a request. Its own errors show up when the request is sent.
+    func read(_ conversation: Conversation) {
+        guard ready else { return }
+        // Only the window in front matters.
+        reading?.cancel()
+        reading = Task { try? await client.read(conversation) }
     }
 
-    func shutdown() { screen.stop(); loading?.cancel(); routerLoading?.cancel(); visionLoading?.cancel() }
+    func shutdown() { screen.stop(); keeping?.cancel(); reading?.cancel(); loading?.cancel(); routerLoading?.cancel(); visionLoading?.cancel() }
 
     func describeDisplay(_ question: String, target: Target) async throws -> String {
         guard ready else { throw SallyError("Glimmer isn’t ready. Check Sally Setup.") }
@@ -140,16 +159,26 @@ import SallyCore
         return answer.answer
     }
 
-    func decide(_ request: GoalRequest, in target: Target, visual: Bool) async throws -> GoalStep {
+    func decide(_ conversation: Conversation) async throws -> GoalStep {
+        try await ask { try await $0.next(conversation) }
+    }
+
+    func picture(of target: Target) async throws -> Data { try await screen.image(for: target, fresh: true) }
+
+    func returnSends(_ conversation: inout Conversation) async throws -> Bool {
+        var talk = conversation
+        defer { conversation = talk }
+        return try await ask { try await $0.returnSends(&talk) }
+    }
+
+    private func ask<Reply: Sendable>(_ request: (Glimmer) async throws -> Reply) async throws -> Reply {
         guard ready else {
             if problem != nil { start() }
             throw SallyError("Glimmer is loading. Direct commands still work.")
         }
-        let image = visual ? try await screen.image(for: target, fresh: true) : nil
         try Task.checkCancellation()
-        do {
-            return try await client.next(request, image: image)
-        } catch let error as URLError where error.code != .cancelled {
+        do { return try await request(client) }
+        catch let error as URLError where error.code != .cancelled {
             ready = false
             problem = "Check local Ollama on port 11437."
             throw SallyError("Glimmer is unavailable. Check Ollama and retry in Sally.")

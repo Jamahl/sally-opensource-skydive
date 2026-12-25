@@ -35,11 +35,10 @@ import Testing
         #expect(Commands.parseSpeech("pause this show please") == [pause])
         #expect(Commands.parseSpeech("resume the episode") == [play])
         #expect(Commands.parseSpeech("Type pause the video") == [.type("pause the video")])
-        #expect(!ActionPolicy.needsReview([pause], planned: false))
-        #expect(!ActionPolicy.needsReview([play], planned: false))
-        #expect(!ActionPolicy.needsReview([play, .volume(.level(20))], planned: false))
-        #expect(ActionPolicy.needsReview([play], planned: true, request: "what is on the screen"))
-        #expect(ActionPolicy.needsReview([play, .click("Send")], planned: false))
+        #expect(!ActionPolicy.needsReview([pause]))
+        #expect(!ActionPolicy.needsReview([play]))
+        #expect(!ActionPolicy.needsReview([play, .volume(.level(20))]))
+        #expect(ActionPolicy.needsReview([play, .click("Send")]))
     }
 
     @Test func appNavigation() {
@@ -51,7 +50,6 @@ import Testing
         #expect(Commands.parseSpeech("go back ten seconds") != [back])
         #expect(Commands.parseSpeech("don't go back") == [.cancel])
         #expect(Commands.parseSpeech("type go back") == [.type("go back")])
-        #expect(!ActionPolicy.needsReview([back, .playback(playing: true)], planned: false))
-        #expect(ActionPolicy.needsReview([back], planned: true, request: "describe the window"))
+        #expect(!ActionPolicy.needsReview([back, .playback(playing: true)]))
     }
 }

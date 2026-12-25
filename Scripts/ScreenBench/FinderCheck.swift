@@ -23,10 +23,13 @@ extension Session {
             defer { model.shutdown() }
             for _ in 0..<300 where !model.ready { try await Task.sleep(for: .milliseconds(100)) }
             let phrase = "Let me see the files I downloaded"
+            let screen = GoalScene(app: "Finder", title: "", controls: [])
+            var conversation = Conversation(screen: screen)
+            conversation.ask(phrase, screen: screen)
             guard model.ready, Commands.parseSpeech(phrase) == nil,
-                  let request = GoalRequest.quickIntent(phrase, app: "Finder"),
-                  let action = await model.predict(request), action == .folder(.downloads),
-                  !ActionPolicy.needsReview([action], planned: true, request: phrase)
+                  case let step = try await model.decide(conversation),
+                  case let action = try GoalRequest(goal: phrase, screen: screen).move(for: step).action,
+                  action == .folder(.downloads), !ActionPolicy.needsReview([action])
             else { throw SallyError("Planner did not select Downloads.") }
             try await execute([action], from: Target(.current))
             guard let finder = Target.foreground, finder.bundleIdentifier == "com.apple.finder",
@@ -40,10 +43,10 @@ extension Session {
                 throw SallyError("Unexpected route for " + phrase)
             }
             phase = .listening
-            handleSpeech(phrase, final: false)
+            handlePartial(phrase)
             // Simulate the app changing while the recognizer finalizes the second Downloads request.
             if phrase == "open downloads" { spokenTarget = Target(.current) }
-            handleSpeech(phrase, final: true)
+            handleSpeech(Heard(text: phrase, pointed: []), lastVoice: nil)
             for _ in 0..<150 {
                 if case .message(_, let detail, let error) = phase {
                     if error { throw SallyError(phrase + " — " + detail) }

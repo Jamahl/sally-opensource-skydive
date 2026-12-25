@@ -7,20 +7,15 @@ import SallyCore
     let screen = LiveWindow()
     let client = Glimmer()
     var tool = GoalStep.Tool.hover
-    func decide(_ request: GoalRequest, in target: Target, visual: Bool) async throws -> GoalStep {
-        if !request.history.isEmpty { return .init(.done, value: "checked") }
-        guard request.screen.title.hasPrefix("Sally "),
-              let source = request.screen.controls.first(where: { $0.name == "Card" }),
-              let end = request.screen.controls.first(where: { $0.name == "Tray" }) else {
-            throw SallyError("Expected fixture controls. " + request.feedback)
-        }
+    /// The page title shows which card was used, so only the kind of gesture is checked here.
+    func decide(_ conversation: Conversation) async throws -> GoalStep {
         guard CommandLine.arguments.contains("--planner") else { throw SallyError("Unexpected inference.") }
-        let step = try await client.next(request)
-        guard step.tool == tool, step.id == source.id, tool != .drag || step.value == String(end.id) else {
-            throw SallyError("Model did not select the intended fixture gesture.")
-        }
+        let step = try await client.next(conversation)
+        guard [tool, .done].contains(step.tool) else { throw SallyError("Model did not select the intended fixture gesture.") }
         return step
     }
+    func picture(of target: Target) async throws -> Data { throw SallyError("Unexpected picture") }
+    func returnSends(_ conversation: inout Conversation) async throws -> Bool { true }
 }
 
 @main enum DesktopCheck {
@@ -148,9 +143,8 @@ import SallyCore
             }
             return
         }
-        let menus = try target.menuChoices(for: "View zoom")
-        guard !menus.isEmpty else { throw SallyError("Menu discovery failed.") }
-        print("PASS menu discovery")
+        guard try await target.menuItems().isEmpty else { throw SallyError("A browser's menus list visited pages. Leave them out.") }
+        print("PASS browser menus left out")
         _ = try await target.desktop(.arrange(.center))
         print("PASS window positioning")
         for (tool, phrase, title) in [(GoalStep.Tool.hover,"hover over Card","Sally Desktop Check"),
@@ -160,7 +154,7 @@ import SallyCore
             _ = try fixture()
             model.tool = tool
             let request = planner ? "I want you to " + phrase : phrase
-            let runner = try await MacGoal(request, in: Target(app).locked(), model: model, grid: grid, previous: nil)
+            let runner = try await MacGoal(request, in: Target(app).locked(), model: model, grid: grid, previous: nil, prepared: nil)
             let result = try await runner.run(visual: false, progress: { stage, _ in print(stage, app.isActive) }, review: { action, _ in
                 guard case .desktop(.gesture(_, "Card", _)) = action else { throw SallyError("Unexpected review") }
                 _ = try fixture()

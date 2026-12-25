@@ -108,7 +108,7 @@ private extension Action {
               reasoning || (work == nil && phase == .listening) else { return }
         if spokenTarget == nil { spokenTarget = currentTarget() }
         guard let spokenTarget, AXIsProcessTrusted() else { return }
-        preview.update(text, target: spokenTarget, model: model, recent: recent)
+        preview.update(text, target: spokenTarget, model: model)
     }
 
     init() {
@@ -212,7 +212,7 @@ private extension Action {
         reset()
         phase = .starting
         preparePage(currentTarget())
-        model.warmRouter()
+        model.keepLoaded()
         work = Task {
             do {
                 // Seed recognition once per listening session. Never include
@@ -254,7 +254,7 @@ private extension Action {
                         self.preparePage(active)
                         if self.model.screen.isLive, self.work == nil, self.phase == .listening,
                            self.dictation == nil, self.pending == nil, !self.preparingDictation {
-                            self.preview.prime(active, revision: self.model.screen.revision)
+                            self.preview.prime(active, revision: self.model.screen.revision, model: self.model)
                         }
                         let quiet = ContinuousClock.now - self.lastSignal > .seconds(6)
                         if self.quietInput != quiet { self.quietInput = quiet }
@@ -284,6 +284,7 @@ private extension Action {
         expiry?.cancel()
         recent = RecentCommands()
         lastBanner = nil
+        model.rest()
         model.screen.stop()
         speech.onAudio = nil
         gemma.stop()
@@ -296,6 +297,7 @@ private extension Action {
         preparedPID = nil
         quietInput = false
         reset()
+        preview.forget()
     }
 
     func reset() {
@@ -384,6 +386,8 @@ private extension Action {
         partial = ""
         let raw = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !raw.isEmpty else { return }
+        // Anyone could be speaking to a locked Mac.
+        guard !Target.screenLocked else { return }
         if dictation != nil { handleDictation(raw); return }
         let input = raw
             .replacing(#/(?i)^(?:hey )?sally,? +/#, with: "")
@@ -466,7 +470,7 @@ private extension Action {
             }
         }
         if workflow == nil, direct?.count == 1, let action = direct?.first,
-           PromptPress.handles(action), !ActionPolicy.needsReview([action], planned: false) {
+           PromptPress.handles(action), !ActionPolicy.needsReview([action]) {
             prepareForInput()
             grid.hide()
             phase = .busy("Checking visible alerts", Commands.describe(action))
@@ -516,6 +520,7 @@ private extension Action {
         }
         if !rechecked, let snapshot = state, model.screen.revision.predatesCurrentView(snapshot.created) { state = nil }
         let prediction = direct == nil ? preview.takePrediction(for: input, target: started) : nil
+        let preparation = preview.preparation(for: started)
         clearCurrent()
         timing = CommandTimer(heard: heard, start: received)
         timing?.prepared = state != nil
@@ -533,8 +538,7 @@ private extension Action {
         // App-scoped commands have no source window, even when Sally itself has focus.
         let current = currentTarget()
         let appScoped = workflow == nil && direct?.allSatisfy(\.isAppScoped) == true
-        let noWindow = current == nil && direct == nil && model.ready &&
-            GoalRequest.quickIntent(input, app: "Sally") != nil
+        let noWindow = current == nil && direct == nil && model.ready
         guard var active = appScoped || noWindow ? (current ?? Target(.current)) : started,
               appScoped || noWindow || active.pid == current?.pid else {
             prediction?.cancel()
@@ -572,11 +576,15 @@ private extension Action {
                 default: break
                 }
                 if let direct {
-                    if workflow == nil, direct == [.shortcut("return")],
+                    if workflow == nil, model.ready, Commands.mayMeanThisSite(direct, said: input), await self.hasOwnSearch(direct, in: active, preparation) {
+                        reasoning = true
+                        phase = .busy("Interpreting", input)
+                        try await runGoal(input, in: active, preparation)
+                    } else if workflow == nil, direct == [.shortcut("return")],
                        !ActionPolicy.entersTerminal(direct, app: active.policyName), await active.editingField() {
                         try Task.checkCancellation()
                         try await execute([.fieldReturn], from: active)
-                    } else if ActionPolicy.needsReview(direct, planned: false, app: active.policyName) {
+                    } else if ActionPolicy.needsReview(direct, app: active.policyName) {
                         let locked = try await active.locked()
                         try await review(direct, target: locked)
                     } else {
@@ -590,32 +598,26 @@ private extension Action {
                             guard model.ready else { throw missing }
                             reasoning = true
                             phase = .busy("Interpreting", input)
-                            try await runGoal(input, in: active)
+                            try await runGoal(input, in: active, preparation)
                         }
                     }
                     return
                 }
                 if !noWindow, try await openReference(input, from: active, byMeaning: false) { return }
-                var quick = model.ready ? GoalRequest.quickIntent(input, app: active.name) : nil
-                quick?.recentCommands = recent.summaries()
                 let browser = model.routerReady && active.isBrowser ? BrowserRequest(input) : nil
                 // Bind app-relative predictions before waiting for inference.
-                if !noWindow && (browser != nil || prediction != nil || quick != nil) {
-                    if let locked = try? await active.locked() { active = locked }
-                }
+                if !noWindow, browser != nil || prediction != nil, let locked = try? await active.locked() { active = locked }
                 let proposed: Action?
                 if let prediction {
                     proposed = await withTaskCancellationHandler {
                         await prediction.value
                     } onCancel: { prediction.cancel() }
-                } else if let quick {
-                    proposed = await model.predict(quick)
                 } else if let browser {
                     proposed = await model.predict(browser)
                 } else { proposed = nil }
                 try Task.checkCancellation()
                 if let proposed {
-                    let reviewNeeded = ActionPolicy.needsReview([proposed], planned: true, request: input, app: active.policyName)
+                    let reviewNeeded = ActionPolicy.needsReview([proposed], app: active.policyName)
                     timing?.decide(.router, [proposed])
                     if proposed.isAppScoped && !reviewNeeded {
                         try await execute([proposed], from: active)
@@ -630,13 +632,20 @@ private extension Action {
                     }
                     return
                 }
-                guard !noWindow else { throw SallyError("Focus the window you want to control.") }
-                try await runGoal(input, in: active)
+                try await runGoal(input, in: active, preparation)
             } catch { handleFailure(error) }
         }
     }
 
-    private func runGoal(_ input: String, in active: Target) async throws {
+    /// “Search for coffee cups” on a shop's page usually means the shop. Muse decides, but only if the page can search.
+    private func hasOwnSearch(_ actions: [Action], in active: Target, _ preparation: Task<PreparedScreen?, Never>?) async -> Bool {
+        if actions.count > 1 { return true }
+        guard active.isBrowser else { return false }
+        if let ready = await preparation?.value { return ready.window.hasPageSearch }
+        return (try? await active.locked().observe(ControlNumbers()).hasPageSearch) ?? false
+    }
+
+    private func runGoal(_ input: String, in active: Target, _ preparation: Task<PreparedScreen?, Never>?) async throws {
         timing?.choose(.planner)
         let watchdog = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(90)) } catch { return }
@@ -646,9 +655,11 @@ private extension Action {
         }
         goalDeadline = watchdog
         defer { watchdog.cancel() }
-        let locked = try await active.locked()
+        // An app can be in front without a window. Muse can still open something.
+        let locked: Target
+        do { locked = try await active.locked() } catch where AXIsProcessTrusted() { locked = active }
         try Task.checkCancellation()
-        let runner = try await MacGoal(input, in: locked, model: model, grid: grid, previous: lastClick)
+        let runner = try await MacGoal(input, in: locked, model: model, grid: grid, previous: lastClick, prepared: preparation?.value)
         runner.previousAction = recent.previous(pid: locked.pid)
         runner.recentCommands = recent.summaries()
         let turn = UUID()
@@ -675,7 +686,6 @@ private extension Action {
             }
         })
         try Task.checkCancellation()
-        try await check(runner.target)
         timing?.count(steps: result.actions)
         if result.needsInput {
             finishTiming(.asked)
@@ -799,7 +809,7 @@ private extension Action {
             } else { action = requested }
             // A pointer or window switch can land in a terminal after the first check.
             if !reviewed, ActionPolicy.entersTerminal([action], app: target.policyName),
-               ActionPolicy.needsReview([action], planned: false, app: target.policyName) {
+               ActionPolicy.needsReview([action], app: target.policyName) {
                 // Earlier steps are done. Ask about the rest instead of starting over.
                 try await review(Array(actions[index...]), target: target.locked())
                 return
@@ -1046,7 +1056,7 @@ private extension Action {
         try await check(locked)
         let action = Action.click(reference.phrase)
         // Only an explicit “click” reaches the review for sending, buying or deleting.
-        guard !ActionPolicy.needsReview([action], planned: false) || seen.thing.opensPage else {
+        guard !ActionPolicy.needsReview([action]) || seen.thing.opensPage else {
             throw SallyError("Say “click \(reference.phrase)” to review this action.")
         }
         timing?.decide(.direct, [action])

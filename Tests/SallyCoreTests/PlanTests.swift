@@ -14,10 +14,9 @@ import Testing
     @Test func form() throws {
         let plan = try Plan(modelJSON: #"{"actions":["fill First name with Sam","fill Email with sam@example.org"]}"#)
         #expect(plan.actions == [.fill("First name", "Sam"), .fill("Email", "sam@example.org")])
-        #expect(ActionPolicy.needsReview(plan.actions, planned: true))
-        #expect(ActionPolicy.needsReview([.click("Submit")], planned: false))
-        #expect(ActionPolicy.needsReview([.shortcut("return")], planned: false))
-        #expect(!ActionPolicy.needsReview([.fill("Email", "sam@example.org")], planned: false))
+        #expect(ActionPolicy.needsReview([.click("Submit")]))
+        #expect(ActionPolicy.needsReview([.shortcut("return")]))
+        #expect(!ActionPolicy.needsReview([.fill("Email", "sam@example.org")]))
     }
 
     @Test(arguments: ["confirm","stop","cancel","type x\n","show grid","click 4","click","new tab then press return","visit file:///etc","run a shell"])
@@ -47,7 +46,7 @@ import Testing
         #expect(Commands.parseSpeech("don't close this tab too") != [.closeTab])
         #expect(Commands.parseSpeech("close this tab to the right") != [.closeTab])
         #expect(Commands.parseSpeech("close this window too") == [.closeWindow])
-        #expect(ActionPolicy.needsReview([.closeWindow], planned: false))
+        #expect(ActionPolicy.needsReview([.closeWindow]))
     }
 
     @Test func tabHomophonesAreSpeechOnly() {
@@ -67,12 +66,10 @@ import Testing
                        "Could you also close this tab please?", "and close this tab too please",
                        "close this tab to", "close the current tab two", "close this tab 2"] {
             #expect(Commands.parseSpeech(phrase) == [.closeTab])
-            #expect(!ActionPolicy.needsReview([.closeTab], planned: false))
-            #expect(!ActionPolicy.needsReview([.closeTab], planned: true, request: phrase))
+            #expect(!ActionPolicy.needsReview([.closeTab]))
         }
-        #expect(!ActionPolicy.needsReview([.closeTab, .shortcut("command t")], planned: false))
-        #expect(ActionPolicy.needsReview([.closeTab], planned: true, request: "describe this page"))
-        #expect(ActionPolicy.needsReview([.shortcut("command w")], planned: false))
-        #expect(ActionPolicy.needsReview([.closeWindow], planned: false))
+        #expect(!ActionPolicy.needsReview([.closeTab, .shortcut("command t")]))
+        #expect(ActionPolicy.needsReview([.shortcut("command w")]))
+        #expect(ActionPolicy.needsReview([.closeWindow]))
     }
 }
