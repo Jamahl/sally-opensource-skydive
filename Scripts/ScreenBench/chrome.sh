@@ -1,5 +1,6 @@
 #!/bin/zsh
 set -euo pipefail
+setopt extendedglob
 cd "${0:A:h:h:h}"
 mkdir -p work/liquid
 swift build -c release
@@ -9,11 +10,12 @@ accessibility=(--force-renderer-accessibility)
 if [[ "${1:-}" == --paragraphs ]]; then check=ParagraphCheck; fi
 if [[ "${1:-}" == --articles ]]; then check=ArticleCheck; accessibility=(); fi
 if [[ "${1:-}" == --spatial ]]; then check=SpatialCheck; fi
-model=(Sources/Sally/LocalModel.swift)
-if [[ "${1:-}" == --sections ]]; then check=SectionCheck; model=(); accessibility=(); fi
+own=SallyApp
+if [[ "${1:-}" == --sections ]]; then check=SectionCheck; own="SallyApp|LocalModel"; accessibility=(); fi
 cat Sources/Sally/{ScreenRegion,MacControls,TextSpan,AppCommand,SpatialClick,IconGlyph,Session}.swift Scripts/ScreenBench/$check.swift >work/liquid/verify.swift
 swiftc -O -whole-module-optimization -parse-as-library -I .build/release/Modules .build/release/SallyCore.build/*.swift.o \
-  "$model[@]" Sources/Sally/{LocalVoice,GemmaSpeech,SpeechEngine,MouseGrid,Keyboard,Target,PageOverlay,WindowFocus,VisualLookup,NotificationControls,SystemControls,ObservedWindow,DesktopControls,LiveWindow,SpeechPreview,MacGoal,AdaptiveTask}.swift \
+  -F .build/release -framework CTranscribe -Xlinker -rpath -Xlinker "$PWD/.build/release" \
+  Sources/Sally/*.swift~Sources/Sally/(ScreenRegion|MacControls|TextSpan|AppCommand|SpatialClick|IconGlyph|Session|${~own}).swift \
   work/liquid/verify.swift -o work/liquid/verify
 if ioreg -n Root -d 1 | grep -q '"CGSSessionScreenIsLocked"=Yes'; then echo 'Session locked'; exit 2; fi
 chrome="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"

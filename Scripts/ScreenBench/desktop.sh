@@ -4,7 +4,7 @@ cd "${0:A:h:h:h}"
 mkdir -p work/desktop
 swift build
 swiftc -parse-as-library -I .build/debug/Modules .build/debug/SallyCore.build/*.swift.o \
-  Sources/Sally/{ScreenRegion,MacControls,TextSpan,AppCommand,SpatialClick,IconGlyph,MouseGrid,Keyboard,Target,PageOverlay,WindowFocus,VisualLookup,NotificationControls,SystemControls,ObservedWindow,DesktopControls,LiveWindow,MacGoal,AdaptiveTask}.swift \
+  Sources/Sally/{ScreenRegion,MacControls,TextSpan,AppCommand,SpatialClick,IconGlyph,MouseGrid,Keyboard,Target,ScreenMap,PageOverlay,WindowFocus,VisualLookup,NotificationControls,SystemControls,ObservedWindow,DesktopControls,LiveWindow,MacGoal,AdaptiveTask}.swift \
   Scripts/ScreenBench/DesktopCheck.swift -o work/desktop/ui
 if ioreg -n Root -d 1 | grep -q '"CGSSessionScreenIsLocked"=Yes'; then echo 'Session locked'; exit 2; fi
 dir=$(mktemp -d -t sally-ui)
