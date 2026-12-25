@@ -66,6 +66,10 @@ struct WebContext: Equatable, Sendable {
 }
 
 struct ControlLabel: Equatable, Sendable {
+    /// The role of words with a place in the window but no control behind them, such as those read from pixels.
+    static let read = "text"
+    var isRead: Bool { role == Self.read }
+
     let name: String
     let role: String
     var web: WebContext? = nil

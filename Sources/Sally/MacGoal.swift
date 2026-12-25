@@ -222,6 +222,12 @@ struct PreparedScreen: Sendable {
             try Target.validateClick(live.snapshot.targets[index].label, requested: label)
         }
         guard case .desktop(.gesture(let gesture, _, _)) = move.action else {
+            let label = live.snapshot.targets[index].label
+            if label.isRead, let frame = label.frame {
+                try await target.press(.init(element: live.snapshot.window.element, item: .init(label.name, titled: true),
+                                             role: label.role, frame: frame, url: nil), asked: label.name, grid: grid)
+                return nil
+            }
             return try live.apply(move, index: index, controls: MacControls(pid: target.pid, expected: target.identity))
         }
         let controls = MacControls(pid: target.pid, expected: target.identity)
@@ -230,7 +236,8 @@ struct PreparedScreen: Sendable {
             try Target.validateClick(label, requested: label.name)
             guard let rect = label.frame else { throw SallyError("No visible bounds.") }
             let point = CGPoint(x: rect.midX, y: rect.midY)
-            guard controls.atPoint(point, systemWide: true)?.element == element else {
+            if label.isRead { try controls.checkPoint(point, in: live.snapshot.window) }
+            else if controls.atPoint(point, systemWide: true)?.element != element {
                 throw SallyError("The target is covered. No gesture was sent.")
             }
             return point
@@ -320,7 +327,12 @@ struct PreparedScreen: Sendable {
 
 extension Target {
     func observe(_ numbers: ControlNumbers, prefetch: ControlSnapshot? = nil) async throws -> ObservedWindow {
-        try ObservedWindow(controls: MacControls(pid: pid, expected: identity, cached: prefetch), app: name, numbers: numbers)
+        let controls = MacControls(pid: pid, expected: identity, cached: prefetch)
+        let state = try controls.taskSnapshot(forPlanner: true)
+        let bare = state.page == nil && state.panels[.dialog] == nil && ScreenMap.isBare(state.targets.count + state.excerpts.count)
+        let lines = bare ? await readLines() : []
+        try Task.checkCancellation()
+        return try ObservedWindow(state, lines: lines, controls: controls, app: name, numbers: numbers)
     }
 
     /// Describe the screen before there is a request, so Muse can read it early. Carries on from the last look if it can.

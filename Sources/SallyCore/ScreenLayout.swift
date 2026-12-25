@@ -2,12 +2,14 @@ import Foundation
 import Vision
 
 public enum ScreenLayout {
+    public typealias Line = (text: String, frame: CGRect)
+
     // Convert Vision's lower-left normalized boxes to global display points.
     public static func textLines(image: Data, frame: CGRect) throws -> [CGRect] {
         try recognizedLines(image: image, frame: frame).map(\.frame)
     }
 
-    public static func recognizedLines(image: Data, frame: CGRect, accurate: Bool = false) throws -> [(text: String, frame: CGRect)] {
+    public static func recognizedLines(image: Data, frame: CGRect, accurate: Bool = false) throws -> [Line] {
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = accurate ? .accurate : .fast
         request.usesLanguageCorrection = false

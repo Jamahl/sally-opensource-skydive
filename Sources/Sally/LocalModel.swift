@@ -64,9 +64,9 @@ import SallyCore
     func find(_ reference: ScreenReference, from target: Target, byMeaning: Bool) async throws -> Target.Sighting? {
         var front = try await target.map()
         if let thing = try front.find(reference, app: target.name) { return .init(thing: thing, window: nil) }
-        if front.things.count + front.texts.count < 12, CGPreflightScreenCaptureAccess(),
-           let bounds = try? await target.frame(), let image = try? await LiveWindow.capture(target, frame: bounds, forCaption: true) {
-            front.read(try await Self.lines(image, frame: bounds))
+        if ScreenMap.isBare(front.things.count + front.texts.count) {
+            front.read(await target.readLines())
+            try Task.checkCancellation()
             if let thing = try front.find(reference, app: target.name) { return .init(thing: thing, window: nil) }
         }
         let windows = try WindowFocus.visible()
@@ -103,10 +103,6 @@ import SallyCore
     }
 
     private nonisolated static func map(_ window: WindowFocus) async throws -> ScreenMap { try window.map() }
-
-    private nonisolated static func lines(_ image: Data, frame: CGRect) async throws -> [(text: String, frame: CGRect)] {
-        try ScreenLayout.recognizedLines(image: image, frame: frame, accurate: true)
-    }
 
     func warmRouter() {
         guard !routerReady, routerLoading == nil else { return }

@@ -5,6 +5,9 @@ import SallyCore
 /// is often known by its byline, a chat by its last message and a link by where it leads.
 /// The window doesn't have to be in front, so other visible windows can be searched too.
 struct ScreenMap: @unchecked Sendable {
+    /// Some apps, such as Spotify, describe almost nothing to Accessibility. Their words have to be read from pixels.
+    static func isBare(_ described: Int) -> Bool { described < 12 }
+
     struct Thing {
         let element: AXUIElement
         let item: ScreenReference.Item
@@ -119,7 +122,7 @@ struct ScreenMap: @unchecked Sendable {
                                 address: Self.address(entry.url, from: pageHost), titled: titleSet.contains(index)),
                     role: role, frame: entry.frame, url: entry.url, hidden: hidden(entry.frame)))
             } else if entry.role == nil, !entry.text.isEmpty, !hidden(entry.frame) {
-                texts.append(Thing(element: entry.element, item: .init(entry.text, titled: true), role: "text", frame: entry.frame, url: nil))
+                texts.append(Thing(element: entry.element, item: .init(entry.text, titled: true), role: ControlLabel.read, frame: entry.frame, url: nil))
             }
         }
     }
@@ -157,9 +160,9 @@ struct ScreenMap: @unchecked Sendable {
     }
 
     /// Text read from pixels, for apps that describe nothing to Accessibility.
-    mutating func read(_ lines: [(text: String, frame: CGRect)]) {
+    mutating func read(_ lines: [ScreenLayout.Line]) {
         texts += lines.filter { !$0.text.isEmpty }.map {
-            Thing(element: window.element, item: .init($0.text, titled: true), role: "text", frame: $0.frame, url: nil)
+            Thing(element: window.element, item: .init($0.text, titled: true), role: ControlLabel.read, frame: $0.frame, url: nil)
         }
     }
 }
@@ -169,6 +172,13 @@ extension Target {
     struct Sighting: @unchecked Sendable {
         let thing: ScreenMap.Thing
         let window: WindowFocus?
+    }
+
+    /// Every line of text in the window's pixels, or nothing without Screen Recording permission.
+    func readLines() async -> [ScreenLayout.Line] {
+        guard CGPreflightScreenCaptureAccess(), let bounds = try? await frame(),
+              let image = try? await LiveWindow.capture(self, frame: bounds, forCaption: true) else { return [] }
+        return (try? ScreenLayout.recognizedLines(image: image, frame: bounds, accurate: true)) ?? []
     }
 
     func map() async throws -> ScreenMap {

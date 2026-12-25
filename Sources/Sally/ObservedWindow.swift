@@ -6,7 +6,8 @@ import SallyCore
 
 /// A number stays with one control for a whole task, so Muse only has to be told what changed.
 final class ControlNumbers: Sendable {
-    private struct Key: Hashable, @unchecked Sendable { let element: AXUIElement }
+    /// Words read from the window's pixels all belong to the window, so only their place tells them apart.
+    private struct Key: Hashable, @unchecked Sendable { let element: AXUIElement, place: CGRect? }
     private struct Look {
         var known = [Key: Int]()
         var last = [(name: String, key: Key)]()
@@ -18,7 +19,7 @@ final class ControlNumbers: Sendable {
     /// Look-alikes are not matched up: after a list scrolls, the third checkbox belongs to another row.
     func numbers(for targets: [(label: ControlLabel, element: AXUIElement)]) -> [Int] {
         look.withLock { look in
-            let now = targets.map { (name: $0.label.role + "\n" + $0.label.name, key: Key(element: $0.element)) }
+            let now = targets.map { (name: $0.label.role + "\n" + $0.label.name, key: Key(element: $0.element, place: $0.label.isRead ? $0.label.frame : nil)) }
             let before = Dictionary(grouping: look.last, by: \.name)
             for (name, items) in Dictionary(grouping: now, by: \.name) {
                 guard items.count == 1, let old = before[name], old.count == 1, look.known[items[0].key] == nil else { continue }
@@ -43,14 +44,20 @@ struct ObservedWindow: @unchecked Sendable {
     private let states: [Int: Int]
     private let app: String
 
-    init(controls reader: MacControls, app: String, numbers: ControlNumbers) throws {
-        let state = try reader.taskSnapshot(forPlanner: true)
+    /// `lines` are words read from the window's pixels, for an app that describes little of itself.
+    init(_ state: ControlSnapshot, lines: [ScreenLayout.Line] = [], controls reader: MacControls, app: String, numbers: ControlNumbers) throws {
+        var state = state
+        let known = state.targets.compactMap(\.label.frame)
+        // Clocks, counts and durations change by themselves and are nothing to press.
+        state.targets += lines.filter { line in
+            line.text.contains(where: \.isLetter) && !known.contains { $0.contains(CGPoint(x: line.frame.midX, y: line.frame.midY)) }
+        }.map { (ControlLabel(name: $0.text, role: ControlLabel.read, frame: $0.frame), state.window.element) }
         var flags = [Int: Int]()
         controls = try zip(state.targets, numbers.numbers(for: state.targets)).map { target, number in
             try Task.checkCancellation()
             let (label, element) = target
             var status = [String]()
-            if element == state.focused { status.append("focused") }
+            if element == state.focused, !label.isRead { status.append("focused") }
             if let region = label.region, region != .main, region != .page { status.append(region.rawValue) }
             if let expanded = label.expanded { status.append(expanded ? "expanded" : "collapsed") }
             if ["checkbox","switch","radio","tab"].contains(label.role),
@@ -82,7 +89,7 @@ struct ObservedWindow: @unchecked Sendable {
     func scene(for goal: String = "", notes: String = "") -> GoalScene { whole.shown(for: goal, notes: notes) }
 
     func describe(_ element: AXUIElement) -> String? {
-        guard let index = snapshot.targets.firstIndex(where: { $0.element == element }) else { return nil }
+        guard let index = snapshot.targets.firstIndex(where: { $0.element == element && !$0.label.isRead }) else { return nil }
         return "\(controls[index].id) \(controls[index].role) \"\(controls[index].name)\""
     }
 

@@ -12,7 +12,7 @@ attrs[app]!["AXFocusedUIElement"] = note
 let request = "Put Perth as my city and show me the preview"
 let numbers = ControlNumbers()
 func readScene() throws -> ObservedWindow {
-    try ObservedWindow(controls: controller, app: "Google Chrome", numbers: numbers)
+    try ObservedWindow(controller.taskSnapshot(forPlanner: true), controls: controller, app: "Google Chrome", numbers: numbers)
 }
 var current = try readScene()
 assert(!current.scene().controls.contains(where: { $0.name == "PIN" }))
@@ -24,6 +24,20 @@ guard try readScene().scene().controls.first(where: { $0.name == "Preview" })?.i
 shouldFail { _ = try original.validate(originalItem, against: readScene()) }
 attrs[page]!["AXChildren"] = [city, password, preview]
 let previousPresses = pressed.count
+// An app like Spotify describes almost nothing, so Muse gets the words read from its pixels.
+func readWords(_ lines: [ScreenLayout.Line]) throws -> [GoalControl] {
+    try ObservedWindow(controller.taskSnapshot(forPlanner: true), lines: lines, controls: controller, app: "Player", numbers: words)
+        .scene().controls.filter { $0.role == "text" }
+}
+let words = ControlNumbers()
+func row(_ text: String, _ y: CGFloat) -> ScreenLayout.Line { (text, CGRect(x: 900, y: y, width: 80, height: 12)) }
+let library = [row("Morning mix", 900), row("Playlist", 915), row("3:42", 915), row("Gym", 940), row("Playlist", 955)]
+let listed = try readWords(library)
+assert(listed.map(\.name) == ["Morning mix", "Playlist", "Gym", "Playlist"])
+assert(Set(listed.map(\.id)).count == 4, "Look-alike rows share a number")
+let scrolled = try readWords(library.map { row($0.text, $0.frame.minY - 30) })
+assert(scrolled.first(where: { $0.name == "Gym" })?.id == listed[2].id, "A row lost its number by scrolling")
+assert(!listed.contains { old in scrolled.contains { $0.id == old.id && $0.name != old.name } }, "A number moved to another row")
 var conversation = Conversation(screen: current.scene())
 try await planner.read(conversation)
 conversation.ask(request, screen: current.scene())
