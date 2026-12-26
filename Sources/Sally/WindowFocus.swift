@@ -205,9 +205,8 @@ enum ChromeTabs {
         let pid: pid_t
         let expires = ContinuousClock.now + .seconds(ClickChoices.patience)
 
-        var message: String {
-            let names = tabs.prefix(3).enumerated().map { "\($0.offset+1). " + $0.element.title.prefix(38) }
-            return names.joined(separator: " · ") + ". Say “first”, “second” or “last”."
+        var answers: [Answer] {
+            tabs.prefix(6).enumerated().map { Answer(label: $0.element.title, reply: String($0.offset + 1)) }
         }
     }
 

@@ -7,6 +7,16 @@ enum Phase: Equatable {
     case busy(String, String)
     case review(String, [Action])
     case message(String, String, Bool)
+    /// Sally is waiting for an answer, with any replies she can offer.
+    case question(String, [Answer])
+}
+
+/// When Sally stops waiting for an answer or an OK.
+struct Deadline {
+    let end: Date
+    let length: Double
+
+    func remaining(at now: Date) -> Double { min(1, max(0, end.timeIntervalSince(now) / length)) }
 }
 
 private extension Action {
@@ -28,6 +38,7 @@ private extension Action {
         didSet { if phase != oldValue { onPhase(phase) } }
     }
     @Published private(set) var partial = ""
+    @Published private(set) var deadline: Deadline?
     @Published private(set) var quietInput = false
     private var signalCheck: Task<Void, Never>?
     private var lastSignal = ContinuousClock.now
@@ -51,7 +62,8 @@ private extension Action {
     private var timeout: Task<Void, Never>?
     private var goalReview: CheckedContinuation<Void, Error>?
     /// Muse asked something and her task is waiting. What the person says next is the answer.
-    private var goalAnswer: CheckedContinuation<String, Error>?
+    private var goalAnswer: (question: String, reply: CheckedContinuation<String, Error>)?
+    var question: String? { goalAnswer?.question }
     private var goalDeadline: Task<Void, Never>?
     private var pending: (actions: [Action], target: Target)?
     private var dictation: (target: Target, field: InputDestination, format: String?)?
@@ -154,6 +166,7 @@ private extension Action {
         }
         if case .message = phase, !command.isEmpty { prepareForInput() }
         partial = command
+        if case .question = phase { return }
         prepare(command)
     }
 
@@ -199,7 +212,12 @@ private extension Action {
             return
         }
         let command = Commands.afterWake(text) ?? text
-        if case .message = phase, !command.isEmpty, goalAnswer == nil { prepareForInput() }
+        if !command.isEmpty, goalAnswer == nil {
+            switch phase {
+            case .message, .question: prepareForInput()
+            default: break
+            }
+        }
         if command.isEmpty { clearSpeech(); return }
         let points = heard.pointed.compactMap { trail.point(at: $0) }
         handleCommand(command, heard: lastVoice, points: points.count == heard.pointed.count ? points : [])
@@ -331,7 +349,7 @@ private extension Action {
         goalDeadline = nil
         goalReview?.resume(throwing: CancellationError())
         goalReview = nil
-        goalAnswer?.resume(throwing: CancellationError())
+        goalAnswer?.reply.resume(throwing: CancellationError())
         goalAnswer = nil
         timeout?.cancel()
         work = nil
@@ -345,7 +363,7 @@ private extension Action {
     func beginTyping() {
         if phase == .typing { reset(); return }
         dropFinals()
-        if goalAnswer == nil { prepareForInput() } else { timeout?.cancel() }
+        if goalAnswer == nil { prepareForInput() } else { timeout?.cancel(); deadline = nil }
         typedTarget = currentTarget()
         preparePage(typedTarget)
         phase = .typing
@@ -430,7 +448,7 @@ private extension Action {
                 timing = CommandTimer(heard: heard, start: received)
                 timing?.choose(.planner)
                 phase = .busy("Interpreting", input)
-                waiting.resume(returning: input)
+                waiting.reply.resume(returning: input)
                 return
             }
         }
@@ -709,8 +727,8 @@ private extension Action {
             self.finishTiming(.asked)
             self.queued.removeAll()
             let reply = try await withCheckedThrowingContinuation { continuation in
-                self.goalAnswer = continuation
-                self.phase = .message("Sally asks", question, false)
+                self.goalAnswer = (question, continuation)
+                self.phase = .question(question, [])
                 self.dismiss(after: ClickChoices.patience)
             }
             watchdog = self.startWatchdog()
@@ -946,8 +964,7 @@ private extension Action {
                 } catch let matches as ChromeTabs.Choices {
                     try Task.checkCancellation()
                     tabChoices = matches
-                    finishTiming(.asked)
-                    show("Which of \(matches.tabs.count) Chrome tabs?", matches.message, duration: ClickChoices.patience)
+                    ask("Which of \(matches.tabs.count) Chrome tabs?", matches.answers)
                     return
                 }
             case .focusWindow(let name): target = try await WindowFocus.activate(name, from: target.pid)
@@ -1029,9 +1046,7 @@ private extension Action {
                     if previous?.window == locked.identity { remember(previous) }
                     choices = (matches, locked.pid)
                     finishTiming(.asked)
-                    if !continueQueue(after: locked) {
-                        show("Which “\(matches.name)”?", matches.localizedDescription, duration: ClickChoices.patience)
-                    }
+                    if !continueQueue(after: locked) { ask("Which “\(matches.name)”?", matches.answers) }
                     return
                 }
                 catch let miss as VisualLookup {
@@ -1166,17 +1181,26 @@ private extension Action {
     }
 
     private func show(_ title: String, _ detail: String, error: Bool = false, duration: Double = 5) {
-        finishTiming(error ? .failed : .done)
+        finish(error ? .failed : .done, showing: .message(title, detail, error), for: duration)
+    }
+
+    private func ask(_ question: String, _ answers: [Answer]) {
+        finish(.asked, showing: .question(question, answers), for: ClickChoices.patience)
+    }
+
+    private func finish(_ outcome: CommandRecord.Outcome, showing result: Phase, for seconds: Double) {
+        finishTiming(outcome)
         reasoning = false
         preparingDictation = false
         work = nil
         pending = nil
         queued.removeAll()
-        phase = .message(title, detail, error)
-        dismiss(after: duration)
+        phase = result
+        dismiss(after: seconds)
     }
 
     private func dismiss(after seconds: Double) {
+        deadline = Deadline(end: .now + seconds, length: seconds)
         timeout?.cancel()
         timeout = Task {
             do {

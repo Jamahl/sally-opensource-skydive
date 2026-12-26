@@ -73,6 +73,8 @@ Each task is one continuous conversation. The instructions come first, then the 
 
 When several things on screen fit equally well, Sally opens the first one, unless they are plain buttons in different places. If she asks you something, her task waits up to 45 seconds and carries on with your answer, such as “the second one”. Say “cancel” to drop it.
 
+Sally grows out of the notch, or hangs from the top edge on a screen without one. She is black and white until she needs you. An amber light along her lower edge means she is waiting for an answer or an OK, and it closes in as the time runs out.
+
 Every control has a number that stays with it for the whole task, and controls that share a name also show their position and which one has the cursor. After opening an app or page, Sally waits for its window to appear and stop changing. “Search for coffee cups” uses the search field of the site in front when it fits. Say “search the web for” to skip that.
 
 Try “center this window”, “snap this window to the left half”, “hover over Card”, “right click Card”, “double click Card” or “drag Card to Tray”. Use the actual control names in the active window. Unique exact labels can skip model inference. Sally checks the target again before acting. The local planner can also use visible app positions and relevant enabled menu items.

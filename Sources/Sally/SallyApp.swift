@@ -113,7 +113,7 @@ final class SallyApp: NSObject, NSApplicationDelegate {
         let layout = menu.addItem(withTitle: "Listening bar", action: nil, keyEquivalent: "")
         layout.image = NSImage(systemSymbolName: "rectangle.topthird.inset.filled", accessibilityDescription: nil)
         layout.submenu = bar
-        for (i, title) in ["Top · below notch", "Bottom"].enumerated() {
+        for (i, title) in ["Top · from the notch", "Bottom"].enumerated() {
             let option = bar.addItem(withTitle: title, action: #selector(handlePosition(_:)), keyEquivalent: "")
             option.target = self
             option.tag = i

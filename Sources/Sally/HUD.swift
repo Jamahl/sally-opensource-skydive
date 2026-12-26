@@ -1,10 +1,23 @@
 import AppKit
 import SwiftUI
-import SallyCore
 
 final class CommandPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+    /// macOS would otherwise move it down, out of the menu bar.
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
+
+    init() {
+        super.init(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = false
+        level = .init(rawValue: NSWindow.Level.statusBar.rawValue + 1)
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+        hidesOnDeactivate = false
+        becomesKeyOnlyIfNeeded = true
+        isReleasedWhenClosed = false
+    }
 }
 
 enum BarLayout {
@@ -17,185 +30,177 @@ enum BarLayout {
 }
 
 @MainActor final class HUD {
-    private let panel = CommandPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
-                                     backing: .buffered, defer: false)
+    private let panel = CommandPanel()
+    private let glow = CommandPanel()
     private let session: Session
-    private var typing = false
+    private let host: NSHostingView<SessionNotch>
+    private var place = NotchPlace()
+    private var screen: NSScreen?
+    private var size = CGSize.zero
+    private var phase = Phase.hidden
 
     init(_ session: Session) {
         self.session = session
-        panel.isOpaque = false
-        panel.backgroundColor = .clear
-        panel.level = .init(rawValue: NSWindow.Level.statusBar.rawValue + 1)
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
-        panel.hidesOnDeactivate = false
-        panel.becomesKeyOnlyIfNeeded = true
-        panel.isReleasedWhenClosed = false
-        panel.isMovableByWindowBackground = true
-        panel.hasShadow = true
+        host = NSHostingView(rootView: SessionNotch(session: session, place: place, resize: { _ in }))
+        // The panel follows the content, never the other way round.
+        host.sizingOptions = []
+        host.safeAreaRegions = []
         panel.title = "Sally commands"
+        panel.contentView = host
+        // Light must never take a click meant for the app below it.
+        glow.ignoresMouseEvents = true
+        glow.contentView = GlowView()
+        glow.alphaValue = 0
     }
 
     func update(_ phase: Phase) {
-        if typing && phase != .typing { panel.orderOut(nil) }
-        typing = phase == .typing
-        guard phase != .hidden else { panel.orderOut(nil); return }
+        // Give the keyboard back to the app that had it.
+        if self.phase == .typing && phase != .typing { panel.orderOut(nil) }
+        let hidden = self.phase == .hidden
+        self.phase = phase
+        guard phase != .hidden else { retract(); return }
         guard let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main else { return }
-        let bounds = screen.visibleFrame
-        let top = !typing && BarLayout.top
-        let width = min(bounds.width - 16, CGFloat(typing ? 530 : max(phase == .listening ? 368 : 448, BarLayout.width)))
-        let view = NSHostingView(rootView: CapsuleView(session: session, phase: phase, width: width))
-        panel.contentView = view
-        let size = view.fittingSize
-        let ceiling = min(bounds.maxY, screen.frame.maxY - screen.safeAreaInsets.top)
-        let y = typing ? bounds.midY + 50 : (top ? ceiling - size.height - 3 : bounds.minY + 26)
-        let rect = NSRect(origin: CGPoint(x: bounds.midX - size.width / 2, y: y), size: size)
-        let reveal = top && !panel.isVisible && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        panel.setFrame(reveal ? rect.offsetBy(dx: 0, dy: 18) : rect, display: true)
-        panel.alphaValue = reveal ? 0 : 1
+        let moved = screen != self.screen
+        self.screen = screen
+        place = NotchPlace(screen)
+        host.rootView = SessionNotch(session: session, place: place, resize: { [weak self] in self?.resize($0) })
+        if hidden || moved {
+            panel.alphaValue = screen.hasNotch && place.top ? 1 : 0
+            panel.setFrame(frame(for: closed), display: true)
+        }
         panel.orderFrontRegardless()
-        if reveal {
-            NSAnimationContext.runAnimationGroup { context in
-                context.duration = 0.14
-                panel.animator().alphaValue = 1
-                panel.animator().setFrame(rect, display: true)
-            }
+        if !hidden { arrange(animated: !moved) }
+        if phase == .typing { panel.makeKey() }
+    }
+
+    private func resize(_ size: CGSize) {
+        self.size = size
+        if phase != .hidden { arrange(animated: true) }
+    }
+
+    /// The camera housing, or a sliver of the same shape on a screen without one.
+    private var closed: CGSize { CGSize(width: screen?.hasNotch == true ? place.gap : place.idle * 0.7, height: place.strip) }
+
+    private func frame(for size: CGSize) -> NSRect {
+        guard let screen else { return .zero }
+        let width = size.width + 2 * place.flare
+        let y = place.top ? screen.frame.maxY - size.height : screen.visibleFrame.minY + 26
+        return NSRect(x: (screen.frame.midX - width / 2).rounded(), y: y, width: width, height: size.height)
+    }
+
+    private func arrange(animated: Bool) {
+        let rect = frame(for: size), light = rect.insetBy(dx: -GlowView.margin, dy: -GlowView.margin)
+        let shining = switch phase {
+        case .question, .review: true
+        case .typing: session.question != nil
+        default: false
         }
-        if typing { panel.makeKey() }
+        if glow.alphaValue == 0 { glow.setFrame(light, display: false) }
+        if shining { glow.order(.below, relativeTo: panel.windowNumber) }
+        else { glow.orderOut(nil); glow.alphaValue = 0 }
+        let still = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = animated && !still ? 0.34 : 0
+            context.timingFunction = CAMediaTimingFunction(controlPoints: 0.3, 1.15, 0.4, 1)
+            panel.animator().alphaValue = 1
+            panel.animator().setFrame(rect, display: true)
+            guard shining else { return }
+            glow.animator().alphaValue = 1
+            glow.animator().setFrame(light, display: true)
+        }
+    }
+
+    private func retract() {
+        glow.orderOut(nil)
+        glow.alphaValue = 0
+        guard panel.isVisible, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { panel.orderOut(nil); return }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.2
+            context.timingFunction = CAMediaTimingFunction(name: .easeIn)
+            panel.animator().setFrame(frame(for: closed), display: true)
+            if screen?.hasNotch != true || !place.top { panel.animator().alphaValue = 0 }
+        } completionHandler: {
+            MainActor.assumeIsolated { if self.phase == .hidden { self.panel.orderOut(nil) } }
+        }
     }
 }
 
-private struct CapsuleView: View {
+private extension NSScreen {
+    var hasNotch: Bool { safeAreaInsets.top > 0 }
+}
+
+private extension NotchPlace {
+    @MainActor init(_ screen: NSScreen) {
+        top = BarLayout.top
+        width = min(screen.visibleFrame.width - 40, CGFloat(max(440, BarLayout.width)))
+        guard top else { return }
+        if screen.hasNotch, let left = screen.auxiliaryTopLeftArea, let right = screen.auxiliaryTopRightArea {
+            strip = screen.safeAreaInsets.top
+            gap = right.minX - left.maxX
+        } else {
+            strip = min(38, max(28, screen.frame.maxY - screen.visibleFrame.maxY))
+        }
+    }
+}
+
+private struct SessionNotch: View {
     @ObservedObject var session: Session
-    let phase: Phase
-    let width: CGFloat
-    @State private var text = ""
-    @FocusState private var focused: Bool
+    let place: NotchPlace
+    let resize: (CGSize) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 13) {
-                content
-                if phase != .typing && session.listening {
-                    action("stop.fill", "Stop listening", session.stop)
-                }
-            }
-            if case .review(_, let actions) = phase {
-                let detail = actions.enumerated().map { "\($0.offset + 1).  " + Commands.describe($0.element) }.joined(separator: "\n")
-                ViewThatFits(in: .vertical) {
-                    reviewText(detail).fixedSize(horizontal: false, vertical: true)
-                    ScrollView { reviewText(detail) }.frame(height: 210)
-                }.frame(maxHeight: 210).fixedSize(horizontal: false, vertical: true)
-                HStack {
-                    Text(session.listening ? "Say “confirm” or “cancel”" : "Check each action").foregroundStyle(.secondary)
-                    Spacer()
-                    Button("Cancel", action: session.reset)
-                    Button("Confirm", action: session.confirm).buttonStyle(.borderedProminent).tint(.indigo)
-                }
-            }
+        NotchView(content: NotchContent(session), place: place, deadline: session.deadline, meter: session.meter, screen: session.model.screen,
+                  actions: NotchActions(control: run, submit: session.handleTyped, confirm: session.confirm), resize: resize)
+    }
+
+    private func run(_ control: NotchContent.Control) {
+        switch control {
+        case .type: session.beginTyping()
+        case .insert: session.finishDictation()
+        case .cancel: session.reset()
+        case .stop: session.stop()
         }
-        .padding(.horizontal, 18).padding(.vertical, 14)
-        .frame(width: width, alignment: .leading)
-        .foregroundStyle(.white)
-        .background(RoundedRectangle(cornerRadius: 24).fill(Color(red: 0.09, green: 0.09, blue: 0.15).opacity(0.98)))
-        .overlay(RoundedRectangle(cornerRadius: 24).strokeBorder(.white.opacity(0.14)))
-        .environment(\.colorScheme, .dark)
-        .fixedSize(horizontal: false, vertical: true)
-    }
-
-    private func reviewText(_ text: String) -> some View {
-        Text(text).lineSpacing(5).frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    @ViewBuilder private var content: some View {
-        switch phase {
-        case .typing:
-            Image(systemName: "command").font(.title2)
-            TextField("Type a Mac command…", text: $text)
-                .textFieldStyle(.plain).font(.system(size: 18)).focused($focused)
-                .onSubmit { session.handleTyped(text) }
-                .onExitCommand(perform: session.reset)
-                .onAppear { DispatchQueue.main.async { focused = true } }
-            action("arrow.up.circle.fill", "Run command") { session.handleTyped(text) }
-            action("xmark", "Dismiss", session.reset)
-        case .review(let name, _):
-            Image(systemName: "hand.raised.fill").foregroundStyle(.orange)
-            Text("Review actions in " + name).font(.headline)
-            Spacer()
-        case .dictating(let field):
-            WaveMeter(meter: session.meter)
-            VStack(alignment: .leading, spacing: 4) {
-                HStack {
-                    Text(field).lineLimit(1)
-                    Text("· Say “done” to insert").fixedSize()
-                }.font(.caption.bold())
-                Text(session.draft.isEmpty && session.partial.isEmpty ? "What should I type?" : session.draft + " " + session.partial)
-                    .lineLimit(2, reservesSpace: true).truncationMode(.head)
-            }.frame(maxWidth: .infinity, alignment: .leading)
-            action("checkmark", "Insert text") { session.finishDictation() }
-            action("xmark", "Cancel dictation", session.reset)
-        case .listening:
-            WaveMeter(meter: session.meter)
-            LiveIndicator(screen: session.model.screen)
-            Text(session.partial.isEmpty ? (session.quietInput ? "Quiet input · Check mic if speaking" : "Listening…") : session.partial)
-                .lineLimit(2).font(.system(size: 15, weight: .medium)).truncationMode(.head)
-                .frame(maxWidth: .infinity, minHeight: 35, maxHeight: 35, alignment: .leading)
-            action("keyboard", "Type a command", session.beginTyping)
-        case .starting:
-            ProgressView().controlSize(.small)
-            Text("Starting on-device speech…")
-            Spacer()
-            action("xmark", "Cancel", session.stop)
-        case .busy(let name, let detail):
-            ProgressView().controlSize(.small)
-            caption(name, detail, lines: 2)
-            action("xmark", "Cancel action", session.reset)
-        case .message(let title, let detail, let error):
-            Image(systemName: error ? "exclamationmark.circle.fill" : "checkmark.circle.fill")
-                .font(.title2).foregroundStyle(error ? .orange : .mint)
-            // While Sally waits for an answer, show what she is hearing above the question.
-            caption(session.partial.isEmpty ? title : session.partial, detail, lines: 15)
-            if !session.listening { action("xmark", "Dismiss", session.reset) }
-        case .hidden: EmptyView()
-        }
-    }
-
-    private func caption(_ title: String, _ detail: String, lines: Int) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
-            Text(detail).font(.system(size: 14, weight: .medium)).lineLimit(lines).fixedSize(horizontal: false, vertical: true)
-        }.frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func action(_ icon: String, _ label: String, _ handler: @escaping () -> Void) -> some View {
-        Button(action: handler) {
-            Image(systemName: icon).font(.system(size: 14, weight: .semibold))
-                .frame(width: 32, height: 32).background(.white.opacity(0.12), in: Circle())
-        }.buttonStyle(.plain).accessibilityLabel(label).help(label)
     }
 }
 
-private struct WaveMeter: View {
-    @ObservedObject var meter: Meter
-    var body: some View {
-        HStack(spacing: 3) {
-            ForEach(0..<7) { index in
-                let scale = [0.34, 0.64, 1.0, 0.59, 0.87, 0.6, 0.28][index]
-                Capsule().frame(width: 3, height: 4 + scale * (5 + 25 * meter.value))
-            }
-        }.frame(height: 35).foregroundStyle(.linearGradient(colors: [.cyan, .purple], startPoint: .leading, endPoint: .trailing))
-            .animation(.easeOut(duration: 0.08), value: meter.value).accessibilityHidden(true)
-    }
-}
+/// A warm light under the lower edge, breathing slowly. Core Animation runs it, so waiting costs almost nothing.
+final class GlowView: NSView {
+    static let margin: CGFloat = 60
+    private let light = CALayer()
 
-private struct LiveIndicator: View {
-    @ObservedObject var screen: LiveWindow
-    var body: some View {
-        if screen.isLive {
-            Image(systemName: "rectangle.inset.filled.and.cursorarrow")
-                .foregroundStyle(.mint)
-                .accessibilityLabel("Live window active")
-                .help("Reading the active window locally")
-        }
+    init() {
+        super.init(frame: .zero)
+        wantsLayer = true
+        light.shadowColor = NSColor(red: 1, green: 0.627, blue: 0.157, alpha: 1).cgColor
+        light.shadowRadius = 17
+        light.shadowOffset = .zero
+        light.shadowOpacity = 0.8
+        layer?.addSublayer(light)
+        setAccessibilityElement(false)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func viewDidMoveToWindow() {
+        guard window != nil, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        let breath = CABasicAnimation(keyPath: "shadowOpacity")
+        breath.fromValue = 0.42
+        breath.toValue = 0.9
+        breath.duration = 1.8
+        breath.autoreverses = true
+        breath.repeatCount = .infinity
+        breath.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        light.add(breath, forKey: "breath")
+    }
+
+    override func layout() {
+        super.layout()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        let box = bounds.insetBy(dx: Self.margin, dy: Self.margin)
+        light.frame = bounds
+        light.shadowPath = CGPath(roundedRect: CGRect(x: box.minX + 0.07 * box.width, y: box.minY - 4, width: 0.86 * box.width, height: max(56, box.height * 0.4)),
+                                  cornerWidth: 28, cornerHeight: 28, transform: nil)
+        CATransaction.commit()
     }
 }

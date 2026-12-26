@@ -116,6 +116,12 @@ struct ClickRequest {
     }
 }
 
+/// One reply Sally offers with a question. Clicking it does the same as saying it.
+struct Answer: Equatable {
+    let label: String
+    let reply: String
+}
+
 /// Hold only the ambiguous targets for one reply. Never replay a coordinate.
 struct ClickChoices: LocalizedError, @unchecked Sendable {
     struct Option: Equatable {
@@ -162,6 +168,16 @@ struct ClickChoices: LocalizedError, @unchecked Sendable {
         let regions = options.compactMap { $0.label.region }
         guard Set(regions).count == options.count else { return nil }
         return regions.map { $0 == .main ? "main content" : $0.rawValue }
+    }
+
+    /// The replies to offer. Each one is understood by `answer(_:)`.
+    var answers: [Answer] {
+        if let regions = distinctRegions { return regions.map { Answer(label: "In the " + $0, reply: $0) } }
+        guard let ordered else { return [] }
+        let stacked = options[ordered[0]].frame.maxY <= options[ordered[1]].frame.minY
+        return ordered.indices.map {
+            Answer(label: Self.ordinals[$0].capitalized + (stacked ? " from the top" : " from the left"), reply: Self.ordinals[$0])
+        }
     }
 
     // Ordinals are meaningful only in one non-overlapping row or column.

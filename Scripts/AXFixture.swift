@@ -1024,6 +1024,9 @@ func checkScreenRegions() throws {
         fatalError("An ambiguous caption must not press either option")
     } catch let choices as ClickChoices {
         assert(choices.options.count == 2 && choices.localizedDescription.contains("sidebar"))
+        // Each reply the notch offers has to pick its own button.
+        let offered = try choices.answers.map { try choices.answer($0.reply)?.reference }
+        assert(offered.count == 2 && offered.allSatisfy { $0 != nil } && offered[0] != offered[1])
         let sidebar = try choices.answer("The one in the side bar, please")!
         for phrase in ["second", "Click on the second one.", "the 2nd one", "number 2", "bottom", "the sidebar one", "the last one"] {
             let option = try choices.answer(phrase)
@@ -1130,6 +1133,8 @@ func checkScreenRegions() throws {
         try controller.click("Download")
         fatalError("A repeated button needs a target")
     } catch let choices as ClickChoices {
+        let offered = try choices.answers.map { try choices.answer($0.reply)?.reference }
+        assert(offered.count == choices.options.count && offered.allSatisfy { $0 != nil } && offered[0] != offered[1])
         let reply = try choices.answer("the one next to Invoice.pdf")!
         try controller.click("Download", reply: reply)
         attrs[fileA]!["AXTitle"] = "Invoice.pdf"
