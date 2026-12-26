@@ -15,7 +15,6 @@ struct UnclearReply: LocalizedError {
 
 public struct GoalResult: Equatable, Sendable {
     public let message: String
-    public let needsInput: Bool
     public let actions: Int
 }
 
@@ -23,20 +22,25 @@ public struct GoalResult: Equatable, Sendable {
     public static let limit = 12
 
     /// A task's entire conversation is local to this call. Stop and override cancel the owning task.
-    /// `conversation` already holds the screen and the request.
+    /// `conversation` already holds the screen and the request. `answer` puts a question to the person and waits.
     public static func run(_ start: GoalRequest, conversation: Conversation, picture: (() async throws -> Data)? = nil,
                            refresh: () async throws -> GoalScene,
+                           answer: (String) async throws -> String,
                            decide: (Conversation) async throws -> GoalStep,
                            perform: (GoalMove, Int, inout Conversation) async throws -> GoalEffect) async throws -> GoalResult {
         guard !start.goal.isEmpty, start.goal.utf8.count <= 4096 else { throw SallyError("Try a shorter request.") }
         let outcome = ControlOutcome(start.goal)
         var conversation = conversation
+        // The request, then each answer. Both are the person's own words.
+        var goal = start.goal
         var scene = start.screen
         var actions = 0, attempts = 0, repairs = 0, waits = 0, looks = 0
         var claimed = false
+        // Shown instead of Muse's own words, so a wrong time is noticed.
+        var reminders = [String]()
         // Steps that must not run again: ever, or while the screen stays as they left it.
         var spent = [(step: GoalStep, until: GoalScene?)]()
-        let deadline = ContinuousClock.now + .seconds(90)
+        var deadline = ContinuousClock.now + .seconds(90)
 
         func retry(_ message: String) throws {
             repairs += 1
@@ -46,7 +50,7 @@ public struct GoalResult: Equatable, Sendable {
 
         while ContinuousClock.now < deadline {
             try Task.checkCancellation()
-            let request = GoalRequest(goal: start.goal, screen: scene, notes: start.notes)
+            let request = GoalRequest(goal: goal, screen: scene, notes: start.notes)
             var step: GoalStep
             var expected: ControlOutcome?
             // “Turn off autoplay” names one control and its state. No need to ask Muse about that.
@@ -55,7 +59,7 @@ public struct GoalResult: Equatable, Sendable {
                     let fresh = try await refresh()
                     try Task.checkCancellation()
                     guard try outcome.satisfied(in: fresh) else { throw SallyError("The requested setting changed. Check it again.") }
-                    return GoalResult(message: outcome.message, needsInput: false, actions: actions)
+                    return GoalResult(message: outcome.message, actions: actions)
                 }
                 step = GoalStep(.click, id: option.control.id)
                 expected = outcome
@@ -67,6 +71,10 @@ public struct GoalResult: Equatable, Sendable {
                     conversation.reply(unclear.text)
                     try retry("That was not a command. Reply with one command only. If what was asked for is not here, look for it or ask.")
                     continue
+                }
+                catch where !reminders.isEmpty && !(error is CancellationError) {
+                    // Hearing only about the failure, the person would ask again and get two.
+                    throw SallyError("Reminder set: " + reminders.joined(separator: "; ") + ". Then I had to stop. " + error.localizedDescription)
                 }
             }
             try Task.checkCancellation()
@@ -81,11 +89,23 @@ public struct GoalResult: Equatable, Sendable {
                     conversation.observe(scene, remark: "Nothing has been done yet. If the request needs a command, give it. If it was a question, repeat the answer.")
                     continue
                 }
-                guard !text.isEmpty || step.tool == .done else {
-                    try retry("Ask a specific question.")
+                if step.tool == .ask {
+                    guard !text.isEmpty else {
+                        try retry("Ask a specific question.")
+                        continue
+                    }
+                    let reply = try await answer(text)
+                    try Task.checkCancellation()
+                    goal += "\n" + reply
+                    deadline = .now + .seconds(90)
+                    scene = try await refresh()
+                    conversation.answer(reply, screen: scene)
                     continue
                 }
-                return GoalResult(message: text.isEmpty ? "Done" : text, needsInput: step.tool == .ask, actions: actions)
+                if !reminders.isEmpty {
+                    return GoalResult(message: "Reminder set: " + reminders.joined(separator: "; "), actions: actions)
+                }
+                return GoalResult(message: text.isEmpty ? "Done" : text, actions: actions)
             case .look:
                 // Often she only looked before the window had finished drawing. A picture takes seconds to read.
                 let shown = scene
@@ -123,14 +143,15 @@ public struct GoalResult: Equatable, Sendable {
                 switch effect {
                 case .observed(let next, let evidence):
                     actions += 1
+                    if case .remind(let reminder) = move.action { reminders.append(reminder.summary) }
                     if let expected {
                         guard next.app == scene.app, next.site == scene.site, move.verified(in: next) else {
                             throw SallyError("The control didn’t reach the requested state. I stopped without clicking again.")
                         }
-                        return GoalResult(message: expected.message, needsInput: false, actions: actions)
+                        return GoalResult(message: expected.message, actions: actions)
                     }
-                    if request.namedGesture == step { return GoalResult(message: move.summary, needsInput: false, actions: actions) }
-                    if case .desktop(.place) = move.action { return GoalResult(message: move.summary, needsInput: false, actions: actions) }
+                    if request.namedGesture == step { return GoalResult(message: move.summary, actions: actions) }
+                    if case .desktop(.place) = move.action { return GoalResult(message: move.summary, actions: actions) }
                     if consequential || next == scene { spent.append((step, consequential ? nil : next)) }
                     scene = next
                     repairs = 0

@@ -136,7 +136,9 @@ struct ClickChoices: LocalizedError, @unchecked Sendable {
     let page: AXUIElement?
     let pageURL: URL?
     let options: [Option]
-    let expires = ContinuousClock.now + .seconds(12)
+    /// Seconds a question from Sally waits for its answer.
+    static let patience = 45.0
+    let expires = ContinuousClock.now + .seconds(patience)
 
     init?(_ name: String, matches: [Int], in state: ControlSnapshot) {
         guard state.complete, (2...9).contains(matches.count), state.panels.isEmpty else { return nil }

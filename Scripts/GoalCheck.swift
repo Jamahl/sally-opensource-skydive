@@ -43,6 +43,7 @@ try await planner.read(conversation)
 conversation.ask(request, screen: current.scene())
 let summary = try await GoalLoop.run(GoalRequest(goal: request, screen: current.scene()), conversation: conversation,
     refresh: { try readScene().scene() },
+    answer: { throw SallyError("Asked: " + $0) },
     decide: { input in
         let start = ContinuousClock.now
         let step = try await planner.next(input)
@@ -75,5 +76,5 @@ func tryNoChange(_ move: GoalMove, _ live: ObservedWindow) -> Bool {
     guard let unchanged = try? readScene() else { return false }
     return unchanged.evidence(after: move, from: live) == nil
 }
-guard !summary.needsInput, summary.actions == 2 else { throw SallyError("Incomplete goal.") }
+guard summary.actions == 2 else { throw SallyError("Incomplete goal.") }
 print("Verified changing IDs, element replacement, no-effect detection, readback and single Preview click", summary)

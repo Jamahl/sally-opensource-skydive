@@ -36,6 +36,8 @@ The sequence shortcut list is narrower. Tab, Shift Tab, Command T, Command A, Co
 
 Muse Glimmer chooses one step at a time. Ordinary steps such as opening an app, clicking, filling a field with your words, scrolling and searching run without asking. The rules above decide what needs review. They cover sending, deleting, buying, closing windows, file changes, app menus and terminal apps, and they apply to a planned step exactly as they do to a direct command.
 
+Setting a reminder runs without asking. Sally adds it to your default Reminders list, only once per request, and shows the time she saved. The reminder has to use at least one of your own words. macOS asks for access the first time.
+
 Confirm approves only the displayed step. Sally checks the live target again after approval. Cancel ends the task and leaves previous changes in place. She never repeats a step that may have sent, deleted or bought something.
 
 Model-generated actions covers details you did not say. Sally asks before she types, searches for or visits something that is not in your request, and before she pastes when you did not ask her to. Disabling a group does not disable other matching rules.

@@ -35,6 +35,7 @@ extension GoalStep.Tool {
         case .drag: "drag N M = drag control N onto control M"
         case .arrange: "arrange left|right|top|bottom|center|maximize|display = move the front window. display means the other screen the person named"
         case .file: "file = open, copy, move, rename or make a file, exactly as the request says"
+        case .remind: "remind TEXT | SAID | WHEN = add to their reminders. Use this even when Reminders is in front. SAID is their words for the time. WHEN is what that means, like in 90 minutes, today 17:30, tomorrow, friday 09:00, every weekday or 2026-01-31 08:00. If they gave no time: remind TEXT"
         case .wait: "wait = the screen is still loading"
         case .look: "look = see a picture of the window, only if the list is not enough"
         case .ask: "ask QUESTION = something needed is missing or unclear"
@@ -100,6 +101,12 @@ extension GoalRequest {
         case .file:
             guard let task = FileRequest(goal) else { throw unusable }
             return free(.desktop(.file(task)))
+        case .remind:
+            let reminder = try Reminder(value)
+            guard reminder.title.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).contains(where: { mentions(String($0)) }) else {
+                throw SallyError("Use the person's own words for the reminder, or ask.")
+            }
+            return free(.remind(reminder))
         case .folder:
             guard let folder = UserFolder(rawValue: key) else { throw unusable }
             return free(.folder(folder))

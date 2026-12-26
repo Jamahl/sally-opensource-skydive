@@ -10,7 +10,7 @@ import Testing
              perform: (GoalMove, Int) async throws -> GoalEffect) async throws -> GoalResult {
         var talk = Conversation(screen: initial)
         talk.ask(goal, screen: initial)
-        return try await GoalLoop.run(GoalRequest(goal: goal, screen: initial), conversation: talk, refresh: refresh, decide: decide, perform: { move, step, _ in try await perform(move, step) })
+        return try await GoalLoop.run(GoalRequest(goal: goal, screen: initial), conversation: talk, refresh: refresh, answer: { _ in "" }, decide: decide, perform: { move, step, _ in try await perform(move, step) })
     }
 
     @Test func outcomesAcrossControlTypes() async throws {
@@ -30,11 +30,11 @@ import Testing
                     #expect(move.requiresStateVerification)
                     return .observed(after, "changed")
                 })
-            #expect(result.actions == 1 && !result.needsInput && calls == 1)
+            #expect(result.actions == 1 && calls == 1)
             let again = try await run(goal, initial: after, refresh: { after },
                 decide: { _ in Issue.record("No inference expected"); return .init(.ask,value:"?") },
                 perform: { _,_ in Issue.record("Would undo a setting"); return .observed(before, "") })
-            #expect(again.actions == 0 && !again.needsInput)
+            #expect(again.actions == 0)
         }
     }
 

@@ -84,6 +84,7 @@ public enum ActionPolicy {
     static func isConsequential(_ action: Action) -> Bool {
         switch action {
         case .shortcut("return"): false
+        case .remind: true
         case .menu(_, let title): !individualRules(.click(title)).isEmpty
         default: !individualRules(action).isEmpty
         }

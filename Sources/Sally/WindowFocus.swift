@@ -203,7 +203,7 @@ enum ChromeTabs {
         let query: String
         let tabs: [Tab]
         let pid: pid_t
-        let expires = ContinuousClock.now + .seconds(12)
+        let expires = ContinuousClock.now + .seconds(ClickChoices.patience)
 
         var message: String {
             let names = tabs.prefix(3).enumerated().map { "\($0.offset+1). " + $0.element.title.prefix(38) }

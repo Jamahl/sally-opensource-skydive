@@ -107,6 +107,12 @@ public struct ScreenReference: Equatable, Sendable {
         return items.indices.filter { best - scores[$0] < 0.05 }
     }
 
+    /// Which of several equal matches to use. Opening the first story, chat or row is easy to undo, and it often only
+    /// shares its name with its own “More options” button. Pressing one of several plain buttons may not be.
+    public func first(of matches: [Int], in items: [Item]) -> Int? {
+        matches.count == 1 ? matches[0] : matches.first { items[$0].titled }
+    }
+
     /// Speech splits and joins words, so “tech meme” also matches “Techmeme”.
     private struct Field {
         let weight: Double

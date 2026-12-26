@@ -48,8 +48,17 @@ struct ScreenReferenceTests {
 
     @Test func equalMatchesStayAmbiguous() throws {
         let twins = [Item("Reply", nearby: "Sam"), Item("Reply", nearby: "Ana")]
-        #expect(try pick("click reply", twins).count == 2)
+        let reply = try #require(ScreenReference("click reply"))
+        #expect(reply.matches(twins) == [0, 1] && reply.first(of: [0, 1], in: twins) == nil)
         #expect(try #require(ScreenReference("click the reply button from Ana")).matches(twins) == [1])
+    }
+
+    /// Claude's list of chats: each has its own menu button, and both carry the chat's title.
+    @Test func opensTheFirstOfEqualItems() throws {
+        let chats = [Item("New chat"), Item("Trip budget and flights Running", titled: true),
+                     Item("More options for Trip budget and flights", titled: true)]
+        let chat = try #require(ScreenReference("go to trip budget flights"))
+        #expect(chat.first(of: chat.matches(chats), in: chats) == 1)
     }
 
     @Test func place() throws {

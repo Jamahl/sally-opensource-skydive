@@ -50,6 +50,8 @@ private extension Action {
     private var reasoning = false
     private var timeout: Task<Void, Never>?
     private var goalReview: CheckedContinuation<Void, Error>?
+    /// Muse asked something and her task is waiting. What the person says next is the answer.
+    private var goalAnswer: CheckedContinuation<String, Error>?
     private var goalDeadline: Task<Void, Never>?
     private var pending: (actions: [Action], target: Target)?
     private var dictation: (target: Target, field: InputDestination, format: String?)?
@@ -144,6 +146,12 @@ private extension Action {
     private func handlePartial(_ text: String) {
         if dictation != nil || preparingDictation { partial = text; return }
         let command = Commands.afterWake(text) ?? text
+        if goalAnswer != nil {
+            // Keep the question on screen, and its time running, while they answer it.
+            partial = command
+            if !command.isEmpty { dismiss(after: ClickChoices.patience) }
+            return
+        }
         if case .message = phase, !command.isEmpty { prepareForInput() }
         partial = command
         prepare(command)
@@ -169,7 +177,7 @@ private extension Action {
 
     /// Dictation, answers to Sally's questions and the user's own phrases keep Apple's words.
     private func needsRecheck(_ command: String, confidence: Double) -> Bool {
-        dictation == nil && !preparingDictation && pending == nil && choices == nil && tabChoices == nil && !command.isEmpty &&
+        dictation == nil && !preparingDictation && pending == nil && goalAnswer == nil && choices == nil && tabChoices == nil && !command.isEmpty &&
             VoiceWorkflow.match(command) == nil && RecentCommands.control(command) == nil &&
             SecondOpinion.isNeeded(command, confidence: confidence, apps: Launcher.appNames)
     }
@@ -191,7 +199,7 @@ private extension Action {
             return
         }
         let command = Commands.afterWake(text) ?? text
-        if case .message = phase, !command.isEmpty { prepareForInput() }
+        if case .message = phase, !command.isEmpty, goalAnswer == nil { prepareForInput() }
         if command.isEmpty { clearSpeech(); return }
         let points = heard.pointed.compactMap { trail.point(at: $0) }
         handleCommand(command, heard: lastVoice, points: points.count == heard.pointed.count ? points : [])
@@ -323,6 +331,8 @@ private extension Action {
         goalDeadline = nil
         goalReview?.resume(throwing: CancellationError())
         goalReview = nil
+        goalAnswer?.resume(throwing: CancellationError())
+        goalAnswer = nil
         timeout?.cancel()
         work = nil
         pending = nil
@@ -335,7 +345,7 @@ private extension Action {
     func beginTyping() {
         if phase == .typing { reset(); return }
         dropFinals()
-        prepareForInput()
+        if goalAnswer == nil { prepareForInput() } else { timeout?.cancel() }
         typedTarget = currentTarget()
         preparePage(typedTarget)
         phase = .typing
@@ -343,11 +353,13 @@ private extension Action {
 
     func handleTyped(_ text: String) {
         let target = typedTarget
-        prepareForInput()
+        if goalAnswer == nil { prepareForInput() }
         handleCommand(text, target: target, typed: true)
     }
 
     func handleOverride() {
+        // Nothing is running while Muse waits for an answer.
+        guard !ReminderStore.asking, goalAnswer == nil else { return }
         if work != nil && phase != .starting { reset() }
         switch phase {
         case .busy, .review, .dictating: reset()
@@ -406,6 +418,21 @@ private extension Action {
                 show("Cleared", "Recent command context cleared.")
             }
             return
+        }
+        if let waiting = goalAnswer, VoiceWorkflow.match(input) == nil {
+            switch Commands.parse(input) {
+            case [.stop], [.cancel], [.help]: break
+            default:
+                // “The first one” only means something next to the question, so Muse reads it, not the quick rules.
+                goalAnswer = nil
+                timeout?.cancel()
+                clearSpeech()
+                timing = CommandTimer(heard: heard, start: received)
+                timing?.choose(.planner)
+                phase = .busy("Interpreting", input)
+                waiting.resume(returning: input)
+                return
+            }
         }
         var contextTarget: Target?
         let previous = lastBanner
@@ -599,6 +626,13 @@ private extension Action {
                             reasoning = true
                             phase = .busy("Interpreting", input)
                             try await runGoal(input, in: active, preparation)
+                        } catch let missing as ControlNotFound where workflow == nil && direct.count == 1 && model.ready {
+                            // The quick reading was wrong, or the field goes by another name. A named click means that exact thing.
+                            if case .click = direct[0] { throw missing }
+                            try await check(active)
+                            reasoning = true
+                            phase = .busy("Interpreting", input)
+                            try await runGoal(input, in: active, preparation)
                         }
                     }
                     return
@@ -647,13 +681,7 @@ private extension Action {
 
     private func runGoal(_ input: String, in active: Target, _ preparation: Task<PreparedScreen?, Never>?) async throws {
         timing?.choose(.planner)
-        let watchdog = Task { [weak self] in
-            do { try await Task.sleep(for: .seconds(90)) } catch { return }
-            self?.finishTiming(.failed)
-            self?.reset()
-            self?.show("Stopped", "Task timed out. Check the last change.", error: true)
-        }
-        goalDeadline = watchdog
+        var watchdog = startWatchdog()
         defer { watchdog.cancel() }
         // An app can be in front without a window. Muse can still open something.
         let locked: Target
@@ -675,6 +703,18 @@ private extension Action {
         let visual = input.contains(#/(?i)^(?:look |describe |what .*?(?:screen|image|icon|see|cursor|pointer)|where .*?(?:screen|cursor|pointer))/#)
         let result = try await runner.run(visual: visual, progress: { title, detail in
             if !Task.isCancelled { self.phase = .busy(title, detail) }
+        }, answer: { question in
+            try Task.checkCancellation()
+            watchdog.cancel()
+            self.finishTiming(.asked)
+            self.queued.removeAll()
+            let reply = try await withCheckedThrowingContinuation { continuation in
+                self.goalAnswer = continuation
+                self.phase = .message("Sally asks", question, false)
+                self.dismiss(after: ClickChoices.patience)
+            }
+            watchdog = self.startWatchdog()
+            return reply
         }, review: { action, target in
             try await self.check(target)
             try await withCheckedThrowingContinuation { continuation in
@@ -687,14 +727,21 @@ private extension Action {
         })
         try Task.checkCancellation()
         timing?.count(steps: result.actions)
-        if result.needsInput {
-            finishTiming(.asked)
-            show("Needs input", result.message, duration: 12)
-        }
-        else if !continueQueue(after: runner.target) {
+        if !continueQueue(after: runner.target) {
             let title = result.actions == 0 ? "Sally" : "Sally · " + String(result.actions) + (result.actions == 1 ? " step" : " steps")
             show(title, result.message, duration: 12)
         }
+    }
+
+    private func startWatchdog() -> Task<Void, Never> {
+        let watchdog = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(90)) } catch { return }
+            self?.finishTiming(.failed)
+            self?.reset()
+            self?.show("Stopped", "Task timed out. Check the last change.", error: true)
+        }
+        goalDeadline = watchdog
+        return watchdog
     }
 
     func finishDictation() { handleDictation("done") }
@@ -900,7 +947,7 @@ private extension Action {
                     try Task.checkCancellation()
                     tabChoices = matches
                     finishTiming(.asked)
-                    show("Which of \(matches.tabs.count) Chrome tabs?", matches.message, duration: 12)
+                    show("Which of \(matches.tabs.count) Chrome tabs?", matches.message, duration: ClickChoices.patience)
                     return
                 }
             case .focusWindow(let name): target = try await WindowFocus.activate(name, from: target.pid)
@@ -983,7 +1030,7 @@ private extension Action {
                     choices = (matches, locked.pid)
                     finishTiming(.asked)
                     if !continueQueue(after: locked) {
-                        show("Which “\(matches.name)”?", matches.localizedDescription, duration: 12)
+                        show("Which “\(matches.name)”?", matches.localizedDescription, duration: ClickChoices.patience)
                     }
                     return
                 }
@@ -1052,7 +1099,10 @@ private extension Action {
         guard let reference = ScreenReference(input) else { return false }
         let locked = try await target.locked()
         phase = .busy("Looking on screen", reference.phrase)
-        guard let seen = try await model.find(reference, from: locked, byMeaning: byMeaning) else { return false }
+        let seen: Target.Sighting?
+        do { seen = try await model.find(reference, from: locked, byMeaning: byMeaning) }
+        catch is SeveralMatches where model.ready { return false }
+        guard let seen else { return false }
         try await check(locked)
         let action = Action.click(reference.phrase)
         // Only an explicit “click” reaches the review for sending, buying or deleting.

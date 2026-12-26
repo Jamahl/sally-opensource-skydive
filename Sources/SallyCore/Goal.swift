@@ -39,7 +39,7 @@ public struct GoalStep: Equatable, Sendable {
     public enum Tool: String, CaseIterable, Sendable {
         case click, fill, focus, key, scroll, menu, open, visit, search, folder, window, tab, settings, system
         case playback, history, article, find, selectParagraph, copyParagraph, selectText, replaceText, editAddress
-        case dismiss, hover, rightClick, doubleClick, drag, arrange, file
+        case dismiss, hover, rightClick, doubleClick, drag, arrange, file, remind
         case wait, look, ask, done
 
         /// These act on a numbered control.
@@ -105,6 +105,7 @@ public struct GoalMove: Equatable, Sendable {
         case .selectText: "Selected text"
         case .editAddress: "Edited address"
         case .findInPage: "Used Find on page"
+        case .remind: "Set a reminder"
         case .visit(let link): "Opened " + (Commands.webURL(link)?.host ?? "website")
         default: Commands.describe(action)
         }

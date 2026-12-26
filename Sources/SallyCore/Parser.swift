@@ -36,7 +36,8 @@ extension Commands {
         static let paragraph = #/(copy|highlight|high light|select) (?:the |that )?(?:(first|opening|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|top|bottom|last|\d{1,2}(?:st|nd|rd|th)?) )?(?:(visible|main) )?paragraph(?: of text)?(?: (?:at|near|on|from) (?:the )?(top|bottom))?(?: (?:of|on|from|in) (?:the |this )?(web ?page|page|screen|(?:news )?article|story|website))?(?: to (?:my |the )?clipboard)?(?: please)?/#
         static let clipboard = #/(?i)(copy|cut|paste)(?: (?:it|that|this|here|selection|(?:the |this |that )?(?:selected |highlighted )?text|(?:the |this |that |my )selection|from (?:the |my )?clipboard|what i copied|into (?:the |this )?(?:input box|field)))?(?: please)?/#
         static let menu = #/(?i)(?:choose|click(?: on)?|select|run) (.+?) (?:from|in|under) (?:the )?(.+?) menu/#
-        static let fill = #/(?i)(?:fill(?: in)?|set) (?:the )?(.+?)(?: field)? (?:with|to) (.+)/#
+        // “Set a reminder to …” asks for something new. It doesn't name a field that is already there.
+        static let fill = #/(?i)(?:fill(?: in)?|set) (?!(?:me |up )?an? )(?:the )?(.+?)(?: field)? (?:with|to) (.+)/#
         static let sentenceEnd = #/[.!?]$/#
         static let put = #/(?i)(?:put|enter) (.+?) (?:in|into) (?:the )?(.+?) field/#
         static let launch = #/(?i)(?:open|launch|switch to|visit|go to) (.+)/#

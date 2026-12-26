@@ -14,6 +14,7 @@
     <key>NSHighResolutionCapable</key><true/>
     <key>NSAppleEventsUsageDescription</key><string>Sally controls named music players and finds open Chrome tabs when you ask. Tab addresses stay on this Mac.</string>
     <key>NSMicrophoneUsageDescription</key><string>Sally transcribes commands and Learn Mode narration locally. You can choose to keep voice clips with lessons.</string>
+    <key>NSRemindersFullAccessUsageDescription</key><string>Sally adds a reminder to your default list when you ask for one.</string>
     <key>NSScreenCaptureUsageDescription</key><string>Sally can refresh the active window while listening and capture the display under your pointer when you ask about the screen. Learn Mode can save reviewed snapshots locally when enabled.</string>
     <key>NSAccessibilityUsageDescription</key><string>Sally needs Accessibility to type, click and navigate in the apps you control.</string>
 </dict>

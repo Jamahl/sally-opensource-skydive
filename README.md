@@ -39,6 +39,7 @@ The build script signs the local app ad hoc by default. Replacing that build can
 | “Press later on the app update notification” | Presses that button on a visible notification or dialog, even when its app isn't in focus. Install, delete and similar buttons ask first. |
 | “Click the link under my cursor” | Checks what is under the pointer. |
 | “Open this”, “drag that to here” | Uses where the pointer was as you said each word. Positions are kept in memory only while listening. |
+| “Remind me to hang out the washing in two hours” | Adds it to your default list in Reminders and says the time she set. macOS asks for Reminders access the first time. |
 | “Scroll down” while Sally is thinking | Replaces pending reasoning once the new command is recognized. |
 
 See the [command guide](outputs/Sally-Commands.md) for dictation, shortcuts, custom phrases, and more practice pages.
@@ -69,6 +70,8 @@ The model is Apache 2.0. It runs in [transcribe.cpp](https://github.com/handy-co
 Recognised commands run directly. Muse Glimmer handles everything else, one step at a time: she reads the window, chooses a step, sees what changed and chooses the next. She can click, type, open apps and websites, use menus, search and more. Sally checks every step against the live window and the approval rules before it runs.
 
 Each task is one continuous conversation. The instructions come first, then the screen, then the request, and each later step adds only what changed. Ollama remembers what it has already read, so while you are still speaking Sally has Muse read the instructions and the screen. Only the request is left when you stop. On the development Mac a first step takes about 0.4 seconds, compared with 5 to 7 when the whole page was read again for every step.
+
+When several things on screen fit equally well, Sally opens the first one, unless they are plain buttons in different places. If she asks you something, her task waits up to 45 seconds and carries on with your answer, such as “the second one”. Say “cancel” to drop it.
 
 Every control has a number that stays with it for the whole task, and controls that share a name also show their position and which one has the cursor. After opening an app or page, Sally waits for its window to appear and stop changing. “Search for coffee cups” uses the search field of the site in front when it fits. Say “search the web for” to skip that.
 

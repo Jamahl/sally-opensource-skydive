@@ -27,6 +27,7 @@ public struct Conversation: Sendable, Equatable {
     - After filling a search field or a new item, press return if nothing else submits it.
     - To make something new, use the control that adds it. Never overwrite an existing item.
     - If several fields share a name, use the one that is focused or empty.
+    - If several other things fit equally well, use the first. Ask only when a wrong choice could not be undone.
     - Say done only when the screen shows the request is finished. Never repeat a finished step.
     - Never make up names, addresses or other details. Never send, buy, delete, share or accept anything the person did not ask for.
     - When the thing is here but a detail is missing, take the first step anyway and ask later.
@@ -55,6 +56,9 @@ public struct Conversation: Sendable, Equatable {
     A page with a video. Request: carry on playing
     playback play
 
+    Reminders or any other app. Request: add ring Dana at 6 to my reminders
+    remind ring Dana | at 6 | today 18:00
+
     A photo app with 5 row "Italy 2024" and 6 row "Favourites". Request: open the Japan album
     ask I can't see a Japan album. Should I search for it?
 
@@ -78,8 +82,8 @@ public struct Conversation: Sendable, Equatable {
 
     /// Muse's memory is a sliding window of 2,048 tokens. What she reads before the request has to fit inside it,
     /// because Ollama can't step back even one token in a longer prompt and would read everything again.
-    /// That takes seven seconds. The instructions use about 1,100. The steps after the request may go past it.
-    static let roomForScreen = 3000
+    /// That takes seven seconds. The instructions use about 1,200. The steps after the request may go past it.
+    static let roomForScreen = 2600
 
     /// A screen this close to the last one is worth adding to, while there is room.
     public func follows(to screen: GoalScene) -> Bool {
@@ -103,6 +107,12 @@ public struct Conversation: Sendable, Equatable {
         lines.append("Request: " + Self.clean(goal, limit: 4096))
         add(lines.joined(separator: "\n\n"))
         scene = screen
+    }
+
+    /// The person's answer to what Muse asked. They may also have moved on to something else.
+    mutating func answer(_ text: String, screen: GoalScene) {
+        observe(screen, remark: "They answered: " + Self.clean(text, limit: 360))
+        add("Carry on with the request using that answer. If they asked for something else instead, do that.")
     }
 
     mutating func reply(_ line: String) { turns.append(Turn(fromMuse: true, text: Self.clean(line, limit: 1200))) }

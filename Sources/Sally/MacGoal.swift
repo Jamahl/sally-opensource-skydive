@@ -11,7 +11,7 @@ struct PreparedScreen: Sendable {
 
 /// The session owns cancellation and review. This object lives only for one user request.
 @MainActor final class MacGoal {
-    let goal: String
+    private var goal: String
     var previousAction: String?
     var recentCommands: [String]?
     var didVerify: ((Action, Target) -> Void)?
@@ -28,6 +28,8 @@ struct PreparedScreen: Sendable {
     private var conversation: Conversation
     /// Every enabled menu command of one app. Read once, because that can take 150 ms.
     private var menus: (pid: pid_t, items: [String])?
+    /// The last reminder that reached Reminders, in words.
+    private var saved: String?
     private let previous: ClickAnchor?
     static var notes: String { UserDefaults.standard.string(forKey: VoiceWorkflow.contextKey) ?? "" }
 
@@ -55,12 +57,12 @@ struct PreparedScreen: Sendable {
         return scene
     }
 
-    func run(visual: Bool, progress: (String, String) -> Void,
+    func run(visual: Bool, progress: (String, String) -> Void, answer: (String) async throws -> String,
              review: (Action, Target) async throws -> Void) async throws -> GoalResult {
         await readMenus()
         decided = window
         let start = scene
-        var context = ["Today is " + Date.now.formatted(date: .complete, time: .omitted) + "."]
+        var context = [Reminder.clock()]
         if !model.screen.desktop.isEmpty { context.append("Other open windows: " + model.screen.desktop.joined(separator: " | ")) }
         if let recentCommands { context.append("Earlier requests, already finished: " + recentCommands.joined(separator: "; ")) }
         if let previousAction { context.append("The last thing done here: " + previousAction) }
@@ -82,8 +84,15 @@ struct PreparedScreen: Sendable {
                 self.decided = self.window
                 return self.scene
             },
+            answer: { question in
+                let reply = try await answer(question)
+                // Controls that share a word with the answer now belong in the list.
+                self.goal += "\n" + reply
+                return reply
+            },
             decide: { conversation in
-                progress(self.target.name, self.goal)
+                // Muse still has to say she is finished. The person shouldn't wait for that to know it is saved.
+                if let reminder = self.saved { progress("Reminder set", reminder) } else { progress(self.target.name, self.goal) }
                 return try await self.model.decide(conversation)
             },
             perform: { move, step, conversation in
@@ -165,7 +174,7 @@ struct PreparedScreen: Sendable {
         }
         let (limit, following): (Duration, Bool) = switch move.action {
         case .launch, .visit, .settings, .folder, .focusWindow, .chromeTab, .webLink: (.seconds(4), true)
-        case .click, .menu, .shortcut, .desktop, .dismissOverlay, .history: (.milliseconds(1500), true)
+        case .click, .menu, .shortcut, .desktop, .dismissOverlay, .history, .remind: (.milliseconds(1500), true)
         default: (.milliseconds(1500), false)
         }
         let proof = evidence
@@ -299,6 +308,10 @@ struct PreparedScreen: Sendable {
             target = try await Launcher.settings(.bluetooth)
             try await SystemControls.bluetooth(enabled, pid: target.pid)
             evidence = "Bluetooth changed."
+        case .remind(let reminder):
+            try await ReminderStore.add(reminder)
+            saved = reminder.summary
+            evidence = "The reminder is set: " + reminder.summary
         case .scroll(let direction):
             try await grid.scroll(direction, in: target)
         case .shortcut(let keys):

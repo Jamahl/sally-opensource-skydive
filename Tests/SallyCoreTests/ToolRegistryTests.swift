@@ -14,9 +14,9 @@ struct ToolRegistryTests {
             ("article 3", .webLink(3)), ("find Perth", .findInPage("Perth")), ("selectParagraph 1", .selectParagraph(1, page: false)),
             ("copyParagraph 2", .copyParagraph(2)), ("selectText Perth", .selectText("Perth")), ("dismiss popup", .dismissOverlay("popup")),
             ("hover 1", .desktop(.gesture(.hover, "Card", nil))), ("drag 1 2", .desktop(.gesture(.drag, "Card", "Tray"))),
-            ("arrange left", .desktop(.arrange(.left)))
+            ("arrange left", .desktop(.arrange(.left))), ("remind ring Dana", .remind(try Reminder("ring Dana")))
         ]
-        let request = GoalRequest(goal: "do it", screen: screen)
+        let request = GoalRequest(goal: "do it, ring Dana", screen: screen)
         for (line, action) in examples {
             #expect(try request.move(for: #require(GoalStep(line: line))).action == action, "\(line)")
         }

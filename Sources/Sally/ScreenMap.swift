@@ -1,6 +1,13 @@
 import AppKit
 import SallyCore
 
+/// Equal buttons in different places. Muse can tell them apart, or ask.
+struct SeveralMatches: LocalizedError {
+    let count: Int
+    let phrase: String
+    var errorDescription: String? { "\(count) things on screen match “\(phrase)”. Add a word, or point and say “click this”." }
+}
+
 /// Everything in one window that a person could describe. Labels alone aren't enough: a headline
 /// is often known by its byline, a chat by its last message and a link by where it leads.
 /// The window doesn't have to be in front, so other visible windows can be searched too.
@@ -148,13 +155,12 @@ struct ScreenMap: @unchecked Sendable {
     func find(_ reference: ScreenReference, app: String, scrolling: Bool = true) throws -> Thing? {
         let here = reference.place.map { isNamed($0, app: app) } == true ? reference.withoutPlace ?? reference : reference
         for candidates in [things.filter { !$0.hidden }, scrolling ? things.filter(\.hidden) : [], texts] {
-            let found = here.matches(candidates.map(\.item)).map { candidates[$0] }
-            guard let first = found.first else { continue }
-            // Opening the first of several equal stories is easy to undo. Pressing a button may not be.
-            guard found.count == 1 || found.allSatisfy(\.opensPage) || Set(found.map(\.frame)).count == 1 else {
-                throw SallyError("\(found.count) things on screen match “\(reference.phrase)”. Add a word, or point and say “click this”.")
-            }
-            return first
+            let items = candidates.map(\.item)
+            let found = here.matches(items)
+            guard !found.isEmpty else { continue }
+            if let first = here.first(of: found, in: items) { return candidates[first] }
+            guard Set(found.map { candidates[$0].frame }).count == 1 else { throw SeveralMatches(count: found.count, phrase: reference.phrase) }
+            return candidates[found[0]]
         }
         return nil
     }

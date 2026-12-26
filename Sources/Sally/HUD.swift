@@ -153,7 +153,8 @@ private struct CapsuleView: View {
         case .message(let title, let detail, let error):
             Image(systemName: error ? "exclamationmark.circle.fill" : "checkmark.circle.fill")
                 .font(.title2).foregroundStyle(error ? .orange : .mint)
-            caption(title, detail, lines: 15)
+            // While Sally waits for an answer, show what she is hearing above the question.
+            caption(session.partial.isEmpty ? title : session.partial, detail, lines: 15)
             if !session.listening { action("xmark", "Dismiss", session.reset) }
         case .hidden: EmptyView()
         }
@@ -161,7 +162,7 @@ private struct CapsuleView: View {
 
     private func caption(_ title: String, _ detail: String, lines: Int) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.head)
             Text(detail).font(.system(size: 14, weight: .medium)).lineLimit(lines).fixedSize(horizontal: false, vertical: true)
         }.frame(maxWidth: .infinity, alignment: .leading)
     }

@@ -99,6 +99,9 @@ try controller.focus("e mail")
 try controller.fill("email", with:"alpha@example.invalid")
 assert(attrs[email]!["AXValue"] as? String == "alpha@example.invalid")
 shouldFail { try controller.focus("mail") }
+// Sally hands a request to Muse on this error alone, so nothing may have been touched.
+do { try controller.fill("reminder", with: "call mum"); fatalError("Expected rejection") }
+catch is ControlNotFound { assert(attrs[email]!["AXValue"] as? String == "alpha@example.invalid") }
 shouldFail { try controller.fill("tap this", with:"wrong") }
 shouldFail { try controller.fill("PIN",with:"wrong") }
 secure = true
@@ -993,7 +996,7 @@ func checkScreenRegions() throws {
     func reject(_ phrase: String) throws {
         let before = pressed
         do { try controller.click(phrase); fatalError("Pressed outside the requested area") }
-        catch is ControlError { assert(pressed == before) } // no window-wide OCR retry
+        catch where error is ControlError || error is ControlNotFound { assert(pressed == before) } // no window-wide OCR retry
     }
     let main = add(["AXRole":"AXGroup", "AXSubrole":"AXLandmarkMain"])
     let aside = add(["AXRole":"AXGroup", "AXSubrole":"AXLandmarkComplementary"])

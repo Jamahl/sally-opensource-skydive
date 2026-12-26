@@ -56,6 +56,7 @@ public enum Action: Equatable, Sendable {
     /// Aimed by “this”, “that” or “here”. Without positions it uses the pointer as it is now.
     case point(Pointing, at: [CGPoint] = [])
     case desktop(DesktopTask)
+    case remind(Reminder)
     case stop, confirm, cancel, help
 }
 
@@ -63,6 +64,7 @@ public enum Commands {
     public static func describe(_ action: Action) -> String {
         switch action {
         case .desktop(let task): return task.description
+        case .remind(let reminder): return "Set a reminder · " + reminder.summary
         case .findClick(let name): return "Find and click " + name
         case .fieldReturn: return "Press Enter in the focused field"
         case .form(let keys): return "Fill " + (keys.isEmpty ? "saved details" : keys.map(\.rawValue).joined(separator: ", "))

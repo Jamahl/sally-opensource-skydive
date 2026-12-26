@@ -201,7 +201,7 @@ struct ControlLabel: Equatable, Sendable {
     static func index(of name: String, among labels: [Self], fieldOnly: Bool) throws -> Int {
         let matches = matchingIndices(name, among: labels, fieldOnly: fieldOnly)
         guard let match = matches.first else {
-            throw ControlError("No visible control called “\(name)”. Use its exact label or focus it manually.")
+            throw ControlNotFound(name: name)
         }
         guard matches.count == 1 else { throw ControlError("Several controls match “\(name)”. Name a location.", matches: matches) }
         return match
@@ -294,6 +294,12 @@ struct WindowIdentity: Equatable, @unchecked Sendable {
 struct VisualLookup: LocalizedError {
     let errorDescription: String?
     init(_ message: String) { errorDescription = message }
+}
+
+/// Thrown before anything is touched, so Muse can still work out what was meant.
+struct ControlNotFound: LocalizedError {
+    let name: String
+    var errorDescription: String? { "No visible control called “\(name)”. Use its exact label or focus it manually." }
 }
 
 struct ControlError: LocalizedError {

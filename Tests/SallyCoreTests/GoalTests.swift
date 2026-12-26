@@ -12,12 +12,13 @@ import Testing
 
     /// Play a fixed list of replies against a list of screens.
     func run(_ goal: String, _ replies: [GoalStep], from start: GoalScene? = nil, seen: ((Conversation) -> Void)? = nil,
+             answer: @escaping (String) async throws -> String = { throw SallyError("Asked: " + $0) },
              perform: @escaping (GoalMove, Int) async throws -> GoalEffect) async throws -> GoalResult {
         let start = start ?? screen
         var replies = replies
         var talk = Conversation(screen: start)
         talk.ask(goal, screen: start)
-        return try await GoalLoop.run(GoalRequest(goal: goal, screen: start), conversation: talk, refresh: { start },
+        return try await GoalLoop.run(GoalRequest(goal: goal, screen: start), conversation: talk, refresh: { start }, answer: answer,
             decide: { talk in
                 seen?(talk)
                 return replies.isEmpty ? GoalStep(.ask, value: "Out of replies") : replies.removeFirst()
@@ -71,7 +72,7 @@ import Testing
             return .observed(n == 1 ? list : row, "")
         }
         #expect(actions == [.launch("Reminders"), .click("Add"), .fill("Title", "water the lawn")])
-        #expect(result == GoalResult(message: "Added", needsInput: false, actions: 3))
+        #expect(result == GoalResult(message: "Added", actions: 3))
     }
 
     @Test func aRefusedStepGoesBackToMuseWithTheReason() async throws {
@@ -88,9 +89,9 @@ import Testing
         for (now, expected) in [(later, 0), (screen, 1)] {
             var talk = Conversation(screen: screen)
             talk.ask("show Preview", screen: screen)
-            var replies = [GoalStep(.look), .init(.ask, value: "Which one?")], pictures = 0
+            var replies = [GoalStep(.look), .init(.done, value: "Seen"), .init(.done, value: "Seen")], pictures = 0
             _ = try await GoalLoop.run(GoalRequest(goal: "show Preview", screen: screen), conversation: talk,
-                picture: { pictures += 1; return Data([1]) }, refresh: { now },
+                picture: { pictures += 1; return Data([1]) }, refresh: { now }, answer: { _ in "" },
                 decide: { _ in replies.removeFirst() }, perform: { _, _, _ in .observed(now, "") })
             #expect(pictures == expected)
         }
@@ -99,18 +100,35 @@ import Testing
     /// “Hover over Preview” needs no thought, until it doesn't work.
     @Test func aNamedGestureThatFailsGoesToMuse() async throws {
         var reasons = [String]()
-        let result = try await run("hover over Preview", [.init(.done, value: "Nothing happened")], seen: { reasons.append($0.prompt) }) { _, _ in
-            .failed(self.screen, "The target is covered.")
+        await #expect(throws: SallyError.self) {
+            try await run("hover over Preview", [.init(.done, value: "Nothing happened")], seen: { reasons.append($0.prompt) }) { _, _ in
+                .failed(self.screen, "The target is covered.")
+            }
         }
         #expect(reasons.count == 2 && reasons[0].contains("The target is covered."))
-        #expect(result.needsInput)
+    }
+
+    /// The answer used to arrive as a new request, with the question and the task forgotten.
+    @Test func anAnswerContinuesTheTask() async throws {
+        var prompts = [String](), moves = [GoalMove]()
+        let result = try await run("Send this, then fill in my city", [.init(.click, id: 3), .init(.ask, value: "Which city?"),
+            .init(.click, id: 3), .init(.fill, id: 1, value: "Perth"), .init(.done, value: "Filled")],
+            seen: { prompts.append($0.prompt) }, answer: { $0 == "Which city?" ? "Perth" : "" }) { move, _ in
+            moves.append(move)
+            return .observed(self.screen, "Done")
+        }
+        // What was sent before the question isn't sent again, and the city counts as the person's own word.
+        #expect(moves.map(\.action) == [.click("Send"), .fill("City", "Perth")])
+        #expect(moves.last?.invented == false && result.actions == 2)
+        let next = try #require(prompts.dropFirst(2).first)
+        #expect(next.contains("Which city?") && next.contains("They answered: Perth"))
     }
 
     @Test func thinkingAloudGetsAnotherChance() async throws {
         var talk = Conversation(screen: screen)
         talk.ask("show Preview", screen: screen)
         var replies = 0
-        let result = try await GoalLoop.run(GoalRequest(goal: "show Preview", screen: screen), conversation: talk, refresh: { screen }, decide: { _ in
+        let result = try await GoalLoop.run(GoalRequest(goal: "show Preview", screen: screen), conversation: talk, refresh: { screen }, answer: { _ in "" }, decide: { _ in
             replies += 1
             if replies == 1 { throw UnclearReply(text: "I should look for a preview button.") }
             return replies == 2 ? .init(.click, id: 2) : .init(.done, value: "Shown")
@@ -158,7 +176,7 @@ import Testing
     @Test func doneWithoutDoingAnythingIsQuestionedOnce() async throws {
         let answer = GoalStep(.done, value: "Two messages")
         let result = try await run("how many messages are there", [answer, answer]) { _, _ in Issue.record("Acted on a question"); return .observed(self.screen, "") }
-        #expect(result == GoalResult(message: "Two messages", needsInput: false, actions: 0))
+        #expect(result == GoalResult(message: "Two messages", actions: 0))
         let early = try await run("show Preview", [.init(.done, value: "Shown"), .init(.click, id: 2), .init(.done, value: "Shown")]) { _, _ in .observed(self.screen, "") }
         #expect(early.actions == 1)
     }
