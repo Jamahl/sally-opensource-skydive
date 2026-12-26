@@ -38,7 +38,7 @@ private extension Action {
     private let gemma = GemmaSpeech()
     private let second = SecondListener()
     /// Final speech waits here in order while an unclear command is heard again.
-    private var finals = [(heard: Heard, lastVoice: ContinuousClock.Instant?, clip: SecondListener.Clip?)]()
+    private var finals = [(heard: Heard, confidence: Double, lastVoice: ContinuousClock.Instant?, clip: SecondListener.Clip?)]()
     private var recheck: Task<Void, Never>?
     func waitForSpeechShutdown() async {
         await gemma.waitForShutdown()
@@ -126,7 +126,7 @@ private extension Action {
         }
         speech.onCommand = { [weak self] text in
             guard let self, self.listening, self.phase != .typing else { return }
-            self.finals.append((Heard(text: self.gemma.finish(text), pointed: self.speech.pointed), self.speech.lastVoice, self.second.take()))
+            self.finals.append((Heard(text: self.gemma.finish(text), pointed: self.speech.pointed), self.speech.confidence, self.speech.lastVoice, self.second.take()))
             self.handleFinals()
         }
         speech.onError = { [weak self] error in
@@ -153,7 +153,7 @@ private extension Action {
         while recheck == nil, !finals.isEmpty {
             let final = finals.removeFirst()
             let command = Commands.afterWake(final.heard.text) ?? final.heard.text
-            guard let clip = final.clip, needsRecheck(command) else {
+            guard let clip = final.clip, needsRecheck(command, confidence: final.confidence) else {
                 handleSpeech(final.heard, lastVoice: final.lastVoice)
                 continue
             }
@@ -168,10 +168,10 @@ private extension Action {
     }
 
     /// Dictation, answers to Sally's questions and the user's own phrases keep Apple's words.
-    private func needsRecheck(_ command: String) -> Bool {
+    private func needsRecheck(_ command: String, confidence: Double) -> Bool {
         dictation == nil && !preparingDictation && pending == nil && choices == nil && tabChoices == nil && !command.isEmpty &&
             VoiceWorkflow.match(command) == nil && RecentCommands.control(command) == nil &&
-            SecondOpinion.isDoubtful(command, apps: Launcher.appNames)
+            SecondOpinion.isNeeded(command, confidence: confidence, apps: Launcher.appNames)
     }
 
     private func dropFinals() {

@@ -1,9 +1,17 @@
 import Foundation
 
-/// Decides when a transcript makes too little sense to act on, and whether a second hearing may replace it.
+/// Decides when a transcript is too uncertain to act on, and whether a second hearing may replace it.
 public enum SecondOpinion {
+    /// Chosen on 192 clips and confirmed on 128 others. Rechecking confident words too broke commands Apple had right.
+    private static let sure = 0.85
+
+    /// True when the words make no sense, or the recognizer wasn't sure of one of them.
+    public static func isNeeded(_ text: String, confidence: Double, apps: () -> [String]) -> Bool {
+        confidence < sure || isDoubtful(text, apps: apps)
+    }
+
     /// True when the words are no direct command, or name an app this Mac doesn't have.
-    public static func isDoubtful(_ text: String, apps: () -> [String]) -> Bool {
+    static func isDoubtful(_ text: String, apps: () -> [String]) -> Bool {
         let parsed = Commands.parseSpeech(text)
         if let parsed, !parsed.contains(where: { if case .launch = $0 { true } else { false } }) { return parsed.isEmpty }
         let names = apps()

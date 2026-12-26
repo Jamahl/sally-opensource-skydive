@@ -46,7 +46,7 @@ See the [command guide](outputs/Sally-Commands.md) for dictation, shortcuts, cus
 ## How it works
 
 - **Speech** uses Apple's on-device DictationTranscriber. Partial speech prepares relevant context. Only finalized speech can trigger an action.
-- **Optional second listener** uses Cohere Transcribe 2 nano. When Apple's words are no command Sally knows, or name an app you don't have, Cohere hears the same audio again on this Mac. Its words are used only when they make sense and sound similar. Audio stays in memory. See [setup](#second-listener).
+- **Optional second listener** uses Cohere Transcribe 2 nano. When Apple's words are no command Sally knows, name an app you don't have, or include a word Apple wasn't sure of, Cohere hears the same audio again on this Mac. Its words are used only when they make sense and sound similar. Audio stays in memory. See [setup](#second-listener).
 - **Direct commands** use native macOS controls, Accessibility and keyboard or pointer events. These work without a model server.
 - **Optional reasoning** uses Ollama at `http://127.0.0.1:11437` with a local `muse-glimmer-1.5:latest` model. The optional browser classifier checks for specific builds of `sally-router:v2.1` or `sally-router:v1`. Model weights are excluded. See the [training notes](Training/README.md) for synthetic datasets, evaluation and the model checks.
 

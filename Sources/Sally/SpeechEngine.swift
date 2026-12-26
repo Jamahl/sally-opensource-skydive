@@ -12,6 +12,8 @@ final class SpeechEngine {
     var onCommand: (String) -> Void = { _ in }
     /// When each “this”, “that” and “here” in the latest final text was spoken, in host clock seconds.
     private(set) var pointed = [TimeInterval]()
+    /// How sure Apple was of the least certain word in the latest final text, from 0 to 1.
+    private(set) var confidence = 1.0
     /// The last voiced audio before the current command.
     private(set) var lastVoice: ContinuousClock.Instant?
     var onLevel: (Double) -> Void = { _ in }
@@ -138,7 +140,7 @@ final class SpeechEngine {
         }
         let transcriber = DictationTranscriber(
             locale: locale, contentHints: [], transcriptionOptions: [],
-            reportingOptions: [.volatileResults, .frequentFinalization], attributeOptions: [.audioTimeRange]
+            reportingOptions: [.volatileResults, .frequentFinalization], attributeOptions: [.audioTimeRange, .transcriptionConfidence]
         )
         guard let output = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber]),
               let converter = AVAudioConverter(from: input, to: output) else {
@@ -181,6 +183,7 @@ final class SpeechEngine {
                     if result.isFinal {
                         self.lastVoice = pause.lastVoice
                         self.pointed = Self.pointingTimes(result.text, clock: clock)
+                        self.confidence = result.text.runs.compactMap(\.transcriptionConfidence).min() ?? 1
                         if !text.isEmpty { self.onCommand(text) }
                     } else {
                         self.onPartial(text)

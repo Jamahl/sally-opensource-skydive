@@ -8,7 +8,7 @@ struct Heard {
     var pointed: [TimeInterval]
 }
 
-/// Keeps the current utterance in memory so Cohere can hear it again when Apple's words make no sense.
+/// Keeps the current utterance in memory so Cohere can hear it again when Apple's words make no sense or Apple is unsure of them.
 /// Audio is never saved, and Apple's words stand whenever the second hearing is missing, late or no clearer.
 @MainActor final class SecondListener {
     struct Clip {
